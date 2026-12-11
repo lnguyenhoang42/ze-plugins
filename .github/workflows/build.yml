@@ -44,7 +44,8 @@ jobs:
           mkdir -p package/addons/sourcemod/configs/redline_ze/maps
           cp addons/sourcemod/plugins/*.smx package/addons/sourcemod/plugins/
           cp addons/sourcemod/configs/redline_ze/maps/*.cfg package/addons/sourcemod/configs/redline_ze/maps/
-          (cd package && zip -r ../redline-ze-plugins.zip addons/sourcemod/plugins addons/sourcemod/configs/redline_ze/maps)
+          cp addons/sourcemod/configs/redline_ze/feedback.example.cfg package/addons/sourcemod/configs/redline_ze/
+          (cd package && zip -r ../redline-ze-plugins.zip addons/sourcemod/plugins addons/sourcemod/configs/redline_ze)
 
       - name: Upload compiled plugin package
         uses: actions/upload-artifact@v7

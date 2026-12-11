@@ -26,3 +26,6 @@ Thumbs.db
 # Compiled plugins and map sources
 *.smx
 *.vmf
+
+# Server-only secrets (Discord webhook for rlze_feedback): never commit
+addons/sourcemod/configs/redline_ze/feedback.cfg

@@ -1,7 +1,7 @@
 # Redline ZE: manual release test
 
 Run this before tagging a release, on the VPS, after the deploy checklist in `CLAUDE.md`
-(stale `cfg/sourcemod/redline_ze_*.cfg` deleted, all 6 plugins compiled with `spcomp64 -E`).
+(stale `cfg/sourcemod/redline_ze_*.cfg` deleted, all 7 plugins compiled with `spcomp64 -E`).
 
 You need: you + at least 1 friend or bot (`tf_bot_add 3` works for most steps), rcon or the server
 console, and a SourceMod admin with the `z` flag. Tick each box. Note anything odd with the map name
@@ -11,7 +11,7 @@ Release: `v_____`  Tester: `_____`  Date: `_____`
 
 ## 0. Load check (2 min)
 
-- [ ] `sm plugins list` shows all 6 Redline plugins **Running** with the same version.
+- [ ] `sm plugins list` shows all 7 Redline plugins **Running** with the same version.
 - [ ] The version in that list matches the README badge and `RLZE_VERSION`.
 - [ ] `addons/sourcemod/logs/errors_*.log` has no new lines since the restart.
 - [ ] `cfg/sourcemod/redline_ze_*.cfg` were regenerated (new file times).
@@ -75,7 +75,18 @@ Release: `v_____`  Tester: `_____`  Date: `_____`
 - [ ] Immune players (admins) get the "immune to player votes" message; votes can't be started faster than the vote delay.
 - [ ] A passed `!votemute` / `!votegag` mutes or gags the player; a passed `!votekick` kicks them and they can't rejoin right away.
 
-## 8. Core absent or loaded late (do last; restore afterwards)
+## 8. Feedback (`!suggest` / `!bug`, needs `rip.ext` and `configs/redline_ze/feedback.cfg` on the server)
+
+- [ ] `sm_rlze_feedback_test` in the server console: "Test message delivered", and a test card appears in Discord.
+- [ ] `!bug` with no text shows how to use it. `!bug hi` asks for more text.
+- [ ] `!bug the door on stage 1 is stuck @everyone **bold**`: one red card arrives with name, Steam link, map, round,
+      team/class and a `setpos` line; nobody is pinged and the text shows literally (no bold).
+- [ ] `!suggest ...` right after: "please wait N seconds" (as a non-admin). A 6th message in one map is refused.
+- [ ] Every message is also in `addons/sourcemod/logs/rlze_feedback.log`. The webhook URL is in no log.
+- [ ] With `feedback.cfg` renamed and `sm_rlze_feedback_test` run: it says no webhook is set, and `!bug` still
+      saves to the log. Rename it back.
+
+## 9. Core absent or loaded late (do last; restore afterwards)
 
 - [ ] (needs fix D1) `sm plugins unload rlze_core`: other plugins stay **Running** (not "Error") in `sm plugins list`,
       button glows and flashlights disappear, and the cvars from section 3 go back to the server's values.
@@ -83,7 +94,7 @@ Release: `v_____`  Tester: `_____`  Date: `_____`
       `!classinfo`, `!item`, `!fl`, `!stuck` don't throw errors.
 - [ ] `sm plugins load rlze_core` mid-round: Redline resumes (RED players count as Zombies), buttons glow again.
 - [ ] `sm plugins reload rlze_core` during setup: the outbreak countdown restarts once (not twice as fast).
-- [ ] (needs fix D1) Server restart with `rlze_core.smx` moved out of `plugins/`: the other 5 load and stay idle; votes still work.
+- [ ] (needs fix D1) Server restart with `rlze_core.smx` moved out of `plugins/`: the other 6 load and stay idle; votes still work.
       Put `rlze_core.smx` back and restart.
 
 ## Sign-off
