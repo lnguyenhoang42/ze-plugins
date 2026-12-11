@@ -1,0 +1,92 @@
+# Redline ZE: manual release test
+
+Run this before tagging a release, on the VPS, after the deploy checklist in `CLAUDE.md`
+(stale `cfg/sourcemod/redline_ze_*.cfg` deleted, all 6 plugins compiled with `spcomp64 -E`).
+
+You need: you + at least 1 friend or bot (`tf_bot_add 3` works for most steps), rcon or the server
+console, and a SourceMod admin with the `z` flag. Tick each box. Note anything odd with the map name
+and the time so it can be found in `addons/sourcemod/logs/`.
+
+Release: `v_____`  Tester: `_____`  Date: `_____`
+
+## 0. Load check (2 min)
+
+- [ ] `sm plugins list` shows all 6 Redline plugins **Running** with the same version.
+- [ ] The version in that list matches the README badge and `RLZE_VERSION`.
+- [ ] `addons/sourcemod/logs/errors_*.log` has no new lines since the restart.
+- [ ] `cfg/sourcemod/redline_ze_*.cfg` were regenerated (new file times).
+
+## 1. Infection and round flow (`ze_nuke_v2_tf2` or another short map)
+
+- [ ] On join, the player lands on BLU (Survivors). Picking RED during setup is refused.
+- [ ] The "Outbreak in N seconds" countdown shows and matches the map's `sm_rlze_setup_time`.
+- [ ] At 0, about 15% of players become Alpha Zombies (RED, melee only, high HP), and chat announces it.
+- [ ] A Zombie melee hit on a Survivor infects them (team switch, screen fade, loadout stripped).
+- [ ] The last living Survivor gets the "last Survivor" message, sound and buff.
+- [ ] Zombies that die respawn until `sm_rlze_zombie_lives` is used up, then go to spectator.
+- [ ] A Zombie who types `retry` and rejoins does **not** get fresh lives.
+- [ ] All Survivors infected: Zombies win. Round timer runs out: Zombies win.
+- [ ] Next round: everyone is back on BLU, no leftover buffs, scale or Zombie HP.
+- [ ] A single Zombie falling into a kill pit does **not** end the round as a Survivor win.
+- [ ] Mid-round join: a new player is made a Zombie after the outbreak.
+- [ ] (needs fix D2) Spy alive at round start gets the "Spy Kit" chat line and can plant a Freeze Mine (R / Attack with the Sapper).
+
+## 2. Map buttons and items (`ze_ffvii_mako_reactor_v5_3_tf2`)
+
+- [ ] Green glow on normal map buttons, none on item buttons or `admin` buttons.
+- [ ] Hitting a green button with melee (or a shot from close) presses it; E does not.
+- [ ] Zombies can also press buttons, unless the profile sets `human_only_buttons 1`.
+- [ ] Walking over an item picks it up; the item HUD appears on the left.
+- [ ] E uses the held item; it goes on cooldown; `!drop` and the L key drop it.
+- [ ] A Survivor holding an item who gets infected or dies drops it where they stood.
+- [ ] A dropped item cannot be picked up again for about 3 seconds.
+- [ ] Hitting an item lying on the ground does **not** fire its ability (v1.3.9 behaviour).
+
+## 3. Map switches (do these in one session, in this order)
+
+- [ ] `sm_map ze_surf_facility_v2_3_tf2` (changes `sv_gravity` / `sv_airaccelerate`): movement feels like the map expects.
+- [ ] `sm_map ze_nuke_v2_tf2`: gravity and air acceleration are back to normal (`sv_gravity` prints 800).
+- [ ] `sm_map cp_badlands` (non-ZE): Redline is idle; normal teams and weapons;
+      `tf_scout_air_dash_count`, `sv_allow_point_servercommand`, `mp_autoteambalance` are back to the server's own values.
+- [ ] `sm_map ze_...` again: Redline turns back on without a plugin reload.
+- [ ] `sm_rlze_reloadprofile` on a ZE map prints "Reloaded MapProfile" and buttons still glow.
+
+## 4. Boss HUD (`ze_ffvii_mako_reactor_v5_3_tf2` Bahamut, or `ze_no_title_tf2_v1` stage 2)
+
+- [ ] Shooting the boss shows "Boss HP: N" as a hint, and N goes down.
+- [ ] The number resets at the next round (no stale boss HP on stage 1).
+- [ ] Map "say" countdowns ("door opens in 20 seconds") show as HUD timers that count down.
+
+## 5. Flashlights
+
+- [ ] First spawn shows the "Press F / !fl" tip once per map.
+- [ ] F and `!fl` toggle the light, and it lights up walls ahead of the player.
+- [ ] Light is removed on death, infection, disconnect and round end; no floating lights left behind.
+
+## 6. Stage auto-win (a map with "STAGE BEATEN"-type messages, e.g. `ze_mario_tower_v4_tf2`)
+
+- [ ] Finishing a stage: if the map doesn't end the round itself, Survivors win about 6.5 s after the message.
+- [ ] A "stage cleared" message in the first 30 s of a round does **not** end the round (log says "Ignored stage-clear message").
+- [ ] Typing `say stage 1 cleared` in the server console during the round: note what happens (known risk M2).
+
+## 7. Votes (needs 3+ real players for the vote to pass)
+
+- [ ] `!voteslay`, `!votemute`, `!votegag`, `!votekick` open a target menu and start a vote.
+- [ ] Immune players (admins) get the "immune to player votes" message; votes can't be started faster than the vote delay.
+- [ ] A passed `!votemute` / `!votegag` mutes or gags the player; a passed `!votekick` kicks them and they can't rejoin right away.
+
+## 8. Core absent or loaded late (do last; restore afterwards)
+
+- [ ] (needs fix D1) `sm plugins unload rlze_core`: other plugins stay **Running** (not "Error") in `sm plugins list`,
+      button glows and flashlights disappear, and the cvars from section 3 go back to the server's values.
+- [ ] With core unloaded, play 1 minute: no Redline rules apply, no new errors in `errors_*.log`.
+      `!classinfo`, `!item`, `!fl`, `!stuck` don't throw errors.
+- [ ] `sm plugins load rlze_core` mid-round: Redline resumes (RED players count as Zombies), buttons glow again.
+- [ ] `sm plugins reload rlze_core` during setup: the outbreak countdown restarts once (not twice as fast).
+- [ ] (needs fix D1) Server restart with `rlze_core.smx` moved out of `plugins/`: the other 5 load and stay idle; votes still work.
+      Put `rlze_core.smx` back and restart.
+
+## Sign-off
+
+- [ ] No new lines in `errors_*.log` during the whole test.
+- [ ] Results noted in the release PR.
