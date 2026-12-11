@@ -1,0 +1,73 @@
+name: Bug report
+description: Something in Redline ZE broke or behaved wrong (a map, a plugin, a command).
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! If this came from an in-game `!bug` message, copy the details from its Discord card.
+        Please don't paste Discord webhook URLs, passwords or RCON details here: this repository is public.
+  - type: input
+    id: map
+    attributes:
+      label: Map
+      description: The map it happened on (the Discord card's "Map" field).
+      placeholder: ze_example_tf2
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What went wrong, in your own words.
+      placeholder: The stage 2 elevator never came down, so the Survivors were stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened?
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: Steps, if you know them. "Happened once, not sure how" is fine too.
+      placeholder: |
+        1. Play stage 2 with 10+ players
+        2. Press the elevator button before the door opens
+    validations:
+      required: false
+  - type: input
+    id: setpos
+    attributes:
+      label: Position (setpos line)
+      description: From the `!bug` card's "Position" field. Paste it in the console to stand where the player was.
+      placeholder: "setpos 1234 -567 89; setang 10 90 0"
+    validations:
+      required: false
+  - type: input
+    id: round
+    attributes:
+      label: Round and time
+      description: From the card's "Round" field, or roughly when it happened.
+      placeholder: "#3, 2:15 in"
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Redline ZE version
+      description: Shown in the Discord card footer, or in `sm plugins list`.
+      placeholder: v1.3.9
+    validations:
+      required: false
+  - type: input
+    id: source
+    attributes:
+      label: Link to the Discord message (optional)
+      description: Right-click the message in Discord, then Copy Message Link.
+    validations:
+      required: false

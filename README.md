@@ -13,7 +13,7 @@ Built natively for **MetaMod:Source 1.12+** and **SourceMod 1.12+ (`spcomp64`)**
 
 ## 📦 Modular Plugin Architecture
 
-Redline ZE is split into six independent plugins communicating through a lightweight optional-native API (`addons/sourcemod/scripting/include/redline_ze.inc`), allowing load-order independence and clean hot-reloading:
+Redline ZE is split into seven independent plugins communicating through a lightweight optional-native API (`addons/sourcemod/scripting/include/redline_ze.inc`), allowing load-order independence and clean hot-reloading:
 
 | Plugin | File | Core Responsibilities |
 |---|---|---|
@@ -21,6 +21,7 @@ Redline ZE is split into six independent plugins communicating through a lightwe
 | **Map Bridge** | `rlze_mapbridge.smx` | Loads per-map profiles, handles **hit-to-press switches**, glows and boss HUD, provides owner-only flashlights and stage auto-win, and suppresses **VoiceSubtitle** text and silent `/command` chat triggers (public `!commands` stay visible) without disabling the commands or voice audio. |
 | **Map Items** | `rlze_items.smx` | Pickup / use / drop of ported CS:S map items (carrier prop + pickup relay, middle-click or `!item` to use, `!drop` to drop), glowing orbs and a left-side item HUD. |
 | **Player Votes** | `rlze_votes.smx` | Player-started `!voteslay`, `!votemute` (voice), `!votegag` (chat) and `!votekick` with a pass ratio, a minimum Yes count, cooldowns, admin immunity and a temporary rejoin block after a kick. |
+| **Player Feedback** | `rlze_feedback.smx` | `!suggest` and `!bug`: player feedback tagged with SteamID, map, round, team, class and (for bugs) position, posted to a Discord channel and saved to a server log. Needs the [REST in Pawn](https://github.com/ErikMinekus/sm-ripext) extension for Discord. |
 | **Combat & Physics** | `rlze_combat.smx` | Adds stronger knockback and oncoming-momentum arrest, syringe pin-stalls, faster ladder climbing/strafe, Sniper melee wall-climb, Human Pyro airblast cooldown, fall-damage reduction, Atomizer limits, and infinite ammo. |
 | **Class Kits & Leader** | `rlze_classes.smx` | Adds Jumper/Jetpack bans, faster Spy cloak drain and Cloak-and-Dagger blocking, builder-only Human Engineer teleporters, existing Engineer/Spy kits, Zombie ESP, and an **8-second Tactical Leader beacon cooldown**. |
 
@@ -57,6 +58,7 @@ Older release notes: see [CHANGELOG.md](CHANGELOG.md).
 | **Zombie Sniper melee swing at a wall** | RED Zombie Sniper | Launch upward when a surface is detected within `75 HU` |
 | **`!ci`** / `!classinfo` | All players | Show what Redline changes about your current class (also shown automatically the first time you play each class on a map) |
 | **`!voteslay`**, **`!votemute`**, **`!votegag`**, **`!votekick`** `[name]` | All players | Start a player vote to slay, voice-mute, chat-gag or kick someone (no name opens a player list) |
+| **`!suggest <idea>`**, **`!bug <what went wrong>`** (also `!feedback`) | All players | Send an idea or a bug report to the Redline team (see [Feedback & Suggestions](#-feedback--suggestions)) |
 | **`!stuck`** or `sm_stuck` | All players | Free yourself from props / walls (nearest free spot, else last safe position; `8s` cooldown) |
 | **Huntsman / Fortified Compound** | BLU Sniper | Arrows explode on impact, damaging nearby Zombies |
 | **Human Pyro airblast** | BLU Pyro | One airblast every `sm_rlze_airblast_cooldown` seconds |
@@ -74,7 +76,7 @@ Older release notes: see [CHANGELOG.md](CHANGELOG.md).
 1. Ensure your 64-bit TF2 dedicated server (`srcds_win64` / `srcds_linux64`) has **[MetaMod:Source 1.12+](https://www.sourcemm.net/downloads.php?branch=master)** and **[SourceMod 1.12+](https://www.sourcemod.net/downloads.php?branch=master)** installed.
 2. Download **`redline-ze-plugins.zip`** from the latest [**GitHub Release**](https://github.com/redline-ze/ze-plugins/releases) (or the latest green **Actions** workflow artifact).
 3. Extract the archive directly into your server's `tf/` directory so `.smx` files land in `tf/addons/sourcemod/plugins/` and map profiles land in `tf/addons/sourcemod/configs/redline_ze/maps/`.
-4. Launch or restart your server on any `ze_*` map (e.g., `ze_metro_world_v1_2_tf2`), and verify all six modules are active:
+4. Launch or restart your server on any `ze_*` map (e.g., `ze_metro_world_v1_2_tf2`), and verify all seven modules are active:
    ```text
    sm plugins list
    ```
@@ -96,6 +98,7 @@ cd C:\tf2server\tf\addons\sourcemod\scripting
 .\spcomp64.exe rlze_classes.sp   -o ..\plugins\rlze_classes.smx   -E
 .\spcomp64.exe rlze_items.sp     -o ..\plugins\rlze_items.smx     -E
 .\spcomp64.exe rlze_votes.sp     -o ..\plugins\rlze_votes.smx     -E
+.\spcomp64.exe rlze_feedback.sp  -o ..\plugins\rlze_feedback.smx  -E
 ```
 
 ---
@@ -193,6 +196,16 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_vote_duration` | `20` | How long a vote stays open. |
 | `sm_rlze_votekick_ban_minutes` | `10` | Minutes a vote-kicked player cannot rejoin (`0` = no block). |
 
+### `redline_ze_feedback.cfg`
+| ConVar | Default | Description |
+|---|---:|---|
+| `sm_rlze_feedback` | `1` | Allow players to send `!suggest` / `!bug` feedback. |
+| `sm_rlze_feedback_cooldown` | `60` | Seconds a player must wait between feedback messages (admins with `sm_rlze_feedback_nolimit`, default flag `b`, skip the limits). |
+| `sm_rlze_feedback_max_per_map` | `5` | Most feedback messages one player can send per map (`0` = no limit). |
+| `sm_rlze_feedback_min_length` | `10` | Shortest message accepted, in characters. |
+| `sm_rlze_feedback_max_length` | `400` | Longest message kept, in bytes (longer text is cut). |
+| `sm_rlze_feedback_advert` | `3` | Chat tip about `!bug` / `!suggest` on the first round and every Nth round (`0` = never). |
+
 ### 🗺️ Data-Driven Map Profiles
 
 Map-specific behavior is configured under:
@@ -226,24 +239,46 @@ After editing the active map's profile, a config admin can run `sm_rlze_reloadpr
 
 ---
 
+## 💬 Feedback & Suggestions
+
+All feedback ends up in one place, the Discord `#feedback` channel, and the ideas worth doing become GitHub issues:
+
+1. **In game:** type `!suggest <your idea>` or `!bug <what went wrong>` in chat (`/suggest`, `/bug` work silently). `rlze_feedback` adds your name, SteamID, the map, round number and time into the round, your team and class, and for bugs your exact position (as a `setpos` line the team can paste into the console to stand where you were). A per-player cooldown and per-map cap stop spam.
+2. **Discord:** each message arrives in the feedback channel as a card. React with 👍 / 👎 so the team can see what players want. Every message is also saved on the server in `addons/sourcemod/logs/rlze_feedback.log`, so nothing is lost if Discord is down.
+3. **GitHub:** the team turns the worthwhile ones into [issues](https://github.com/redline-ze/ze-plugins/issues/new/choose) using the **Bug report** or **Feature request** form. You can also open one directly.
+
+### Server setup (once)
+
+1. Install the **REST in Pawn** extension (64-bit build included): copy `extensions/x64/rip.ext.so` (Linux) or `rip.ext.dll` (Windows), and `configs/ripext/` from the [latest release](https://github.com/ErikMinekus/sm-ripext/releases) into `tf/addons/sourcemod/`. Without it the plugin still works, but feedback only goes to the local log.
+2. In Discord: **Edit Channel → Integrations → Webhooks → New Webhook → Copy Webhook URL**.
+3. On the server, copy `addons/sourcemod/configs/redline_ze/feedback.example.cfg` to `feedback.cfg` in the same folder and paste the URL into `"webhook"`. Optionally put a second webhook in `"webhook_bug"` to send bug reports to their own channel.
+4. In the server console run `sm_rlze_feedback_test`. A test card should appear in the channel.
+
+> 🔒 The webhook URL is a password for posting in that channel. `feedback.cfg` is in `.gitignore`, so it never reaches this public repository, and the plugin never prints or logs the URL. If it leaks, delete the webhook in Discord and make a new one. Player text can't ping anyone (`allowed_mentions` is empty) and Discord formatting in it is escaped.
+
+---
+
 ## 📁 Repository Layout
 
 ```text
 redline-ze/
-├── .github/workflows/
-│   └── build.yml                              # Warning-free SourceMod 1.12 build + plugin/profile ZIP packager
+├── .github/
+│   ├── ISSUE_TEMPLATE/                        # Bug report & feature request forms
+│   └── workflows/build.yml                    # Warning-free SourceMod 1.12 build + plugin/profile ZIP packager
 ├── addons/sourcemod/configs/redline_ze/maps/       # Per-map KeyValues profiles, bundled with release ZIPs
 │   ├── ze_metro_world_v1_2_tf2.cfg
 │   └── ze_no_title_tf2_v1.cfg
 ├── addons/sourcemod/scripting/
 │   ├── include/
-│   │   └── redline_ze.inc                     # Shared constants, forwards & optional natives
+│   │   ├── redline_ze.inc                     # Shared constants, forwards & optional natives
+│   │   └── ripext.inc, ripext/                # REST in Pawn 1.3.2 includes (GPLv3, vendored so CI can compile rlze_feedback)
 │   ├── rlze_core.sp                           # Infection, Alpha selection, life caps & round clock
 │   ├── rlze_mapbridge.sp                      # Map profiles, switches, boss HUD, flashlight & stage-win fallback
 │   ├── rlze_combat.sp                         # Knockback, Atomizer cap, CS:S ladders & infinite ammo
 │   ├── rlze_classes.sp                        # Engi/Spy ZE kits, Zombie ESP & !vl Tactical Leader
 │   ├── rlze_items.sp                          # Ported CS:S map items: pickup (walk into it), use (E / !item), drop (L / !drop)
-│   └── rlze_votes.sp                          # Player votes: !voteslay, !votemute, !votegag, !votekick
+│   ├── rlze_votes.sp                          # Player votes: !voteslay, !votemute, !votegag, !votekick
+│   └── rlze_feedback.sp                       # !suggest / !bug → Discord webhook + server log
 ├── tools/
 │   ├── css2tf2_porter.py                      # CS:S → TF2 BSP porter (entities, assets, map profile)
 │   ├── port_map.sh                            # Download + port + deploy wrapper

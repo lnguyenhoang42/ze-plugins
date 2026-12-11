@@ -1,0 +1,53 @@
+name: Feature request
+description: An idea or suggestion for Redline ZE (gameplay, maps, commands, server).
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! If it came from an in-game `!suggest` message, copy it from its Discord card
+        and note how many 👍 / 👎 it got.
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What should be added or changed?
+      placeholder: Add a cooldown sound when an item is ready again.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why?
+      description: What problem does it solve, or what makes the game better?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of the server?
+      options:
+        - Gameplay / rounds / infection
+        - Classes and weapons
+        - Map buttons, items or a specific map
+        - Map rotation and votes
+        - Commands, chat or HUD
+        - Server, community or Discord
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: map
+    attributes:
+      label: Map (if it is about one map)
+      placeholder: ze_example_tf2
+    validations:
+      required: false
+  - type: input
+    id: votes
+    attributes:
+      label: Discord votes (optional)
+      description: e.g. "12 👍 / 2 👎", plus the message link if you have it.
+    validations:
+      required: false
