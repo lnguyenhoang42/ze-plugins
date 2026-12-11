@@ -1,0 +1,73 @@
+name: Build Redline ZE
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Validate map profiles
+        run: python3 tools/validate_profiles.py
+
+      - name: Porter unit tests
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
+
+      # Pinned on purpose: fail instead of silently building a release with a different compiler
+      - name: Download Pinned SourceMod 1.12 Compiler
+        env:
+          SM_PINNED_TARBALL: "sourcemod-1.12.0-git7264-linux.tar.gz"
+        run: |
+          mkdir -p sm_compiler
+          curl -fsSL "https://sm.alliedmods.net/smdrop/1.12/${SM_PINNED_TARBALL}" -o sm.tar.gz
+          tar -xzf sm.tar.gz -C sm_compiler
+          chmod +x sm_compiler/addons/sourcemod/scripting/spcomp64
+
+      - name: Compile all plugins (warnings are errors)
+        run: |
+          SPCOMP_PATH="${GITHUB_WORKSPACE}/sm_compiler/addons/sourcemod/scripting/spcomp64" \
+          SM_INCLUDE_PATH="${GITHUB_WORKSPACE}/sm_compiler/addons/sourcemod/scripting/include" \
+          ./build.sh
+
+      - name: Package plugins and map profiles
+        run: |
+          mkdir -p package/addons/sourcemod/plugins
+          mkdir -p package/addons/sourcemod/configs/redline_ze/maps
+          cp addons/sourcemod/plugins/*.smx package/addons/sourcemod/plugins/
+          cp addons/sourcemod/configs/redline_ze/maps/*.cfg package/addons/sourcemod/configs/redline_ze/maps/
+          (cd package && zip -r ../redline-ze-plugins.zip addons/sourcemod/plugins addons/sourcemod/configs/redline_ze/maps)
+
+      - name: Upload compiled plugin package
+        uses: actions/upload-artifact@v7
+        with:
+          name: redline-ze-plugins
+          path: redline-ze-plugins.zip
+          if-no-files-found: error
+
+  # Only the tag release job gets write access
+  release:
+    needs: compile
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download compiled plugin package
+        uses: actions/download-artifact@v8
+        with:
+          name: redline-ze-plugins
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: redline-ze-plugins.zip
+          generate_release_notes: true

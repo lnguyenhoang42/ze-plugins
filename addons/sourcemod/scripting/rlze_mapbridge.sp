@@ -26,7 +26,7 @@ public Plugin myinfo =
     author      = RLZE_AUTHOR,
     description = "Map-Profile loader, hit-to-press map switches, F-key !fl flashlight, stage auto-win, HUD timers & 3D glows.",
     version     = "1.3.9",
-    url         = "https://github.com/SRonaldooo/redline-ze"
+    url         = "https://github.com/redline-ze/ze-plugins"
 };
 
 enum struct HudCountdown

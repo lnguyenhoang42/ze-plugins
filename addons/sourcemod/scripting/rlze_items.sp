@@ -17,7 +17,7 @@ public Plugin myinfo =
     author      = RLZE_AUTHOR,
     description = "Pick up, hold and use ported CS:S map items (E key / !item) - TF2 version of entWatch-style items.",
     version     = RLZE_VERSION,
-    url         = "https://github.com/SRonaldooo/redline-ze"
+    url         = "https://github.com/redline-ze/ze-plugins"
 };
 
 // ========================================================================

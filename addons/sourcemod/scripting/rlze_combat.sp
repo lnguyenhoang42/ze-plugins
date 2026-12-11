@@ -17,7 +17,7 @@ public Plugin myinfo =
     author      = RLZE_AUTHOR,
     description = "Redline ZE knockback scaling, Scout Atomizer jump cap, CS:S ladder movement, stun immunity, blast nerf, and infinite ammo.",
     version     = "1.3.9",
-    url         = "https://github.com/SRonaldooo/redline-ze"
+    url         = "https://github.com/redline-ze/ze-plugins"
 };
 
 ConVar g_cvKbScale;

@@ -1,0 +1,19 @@
+# Binary / generated game assets (never useful to read)
+*.bsp
+*.bz2
+*.smx
+*.vmf
+*.vpk
+*.nav
+*.ztmp
+
+# Build output, local staging, caches
+addons/sourcemod/plugins/
+sm_compiler/
+raw_css_maps/
+css_assets/
+package/
+*.zip
+.venv/
+venv/
+__pycache__/

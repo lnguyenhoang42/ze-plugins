@@ -1,9 +1,9 @@
 # 🧟 Redline: Zombie Escape (`Redline ZE`)
 
-[![Build & Package](https://github.com/SRonaldooo/redline-ze/actions/workflows/build.yml/badge.svg)](https://github.com/SRonaldooo/redline-ze/actions)
+[![Build & Package](https://github.com/redline-ze/ze-plugins/actions/workflows/build.yml/badge.svg)](https://github.com/redline-ze/ze-plugins/actions)
 [![SourceMod 1.12+](https://img.shields.io/badge/SourceMod-1.12%2B%20(64--bit)-orange)](https://www.sourcemod.net/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/Release-v1.3.9-brightgreen)](https://github.com/SRonaldooo/redline-ze/releases)
+[![Version](https://img.shields.io/badge/Release-v1.3.9-brightgreen)](https://github.com/redline-ze/ze-plugins/releases)
 
 **Redline: Zombie Escape (`Redline ZE`)** is a modular, modern 64-bit SourceMod plugin suite for **Team Fortress 2 Zombie Escape (`ze_*`)** dedicated servers, authored by **QuickStick**.
 
@@ -72,7 +72,7 @@ Older release notes: see [CHANGELOG.md](CHANGELOG.md).
 
 ### Option A: Precompiled Release Zip (Recommended)
 1. Ensure your 64-bit TF2 dedicated server (`srcds_win64` / `srcds_linux64`) has **[MetaMod:Source 1.12+](https://www.sourcemm.net/downloads.php?branch=master)** and **[SourceMod 1.12+](https://www.sourcemod.net/downloads.php?branch=master)** installed.
-2. Download **`redline-ze-plugins.zip`** from the latest [**GitHub Release**](https://github.com/SRonaldooo/redline-ze/releases) (or the latest green **Actions** workflow artifact).
+2. Download **`redline-ze-plugins.zip`** from the latest [**GitHub Release**](https://github.com/redline-ze/ze-plugins/releases) (or the latest green **Actions** workflow artifact).
 3. Extract the archive directly into your server's `tf/` directory so `.smx` files land in `tf/addons/sourcemod/plugins/` and map profiles land in `tf/addons/sourcemod/configs/redline_ze/maps/`.
 4. Launch or restart your server on any `ze_*` map (e.g., `ze_metro_world_v1_2_tf2`), and verify all six modules are active:
    ```text

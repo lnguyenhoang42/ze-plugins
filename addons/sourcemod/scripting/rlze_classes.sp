@@ -19,7 +19,7 @@ public Plugin myinfo =
     author      = RLZE_AUTHOR,
     description = "Engineer Mini-Sentry & metal regen, Spy Freeze Mines & Spy-cicle, Zombie ESP, and !vl Leader.",
     version     = "1.3.9",
-    url         = "https://github.com/SRonaldooo/redline-ze"
+    url         = "https://github.com/redline-ze/ze-plugins"
 };
 
 enum struct FreezeMine

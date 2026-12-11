@@ -1,0 +1,28 @@
+# Source Engine binary maps, FastDL archives, and VPK depots (too large for GitHub)
+*.bsp
+*.bz2
+*.vpk
+*.ztmp
+*.nav
+
+# Local Python virtual environment & cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Local raw map staging folder
+raw_css_maps/
+css_assets/
+
+# OS & Editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/
+
+# Compiled plugins and map sources
+*.smx
+*.vmf

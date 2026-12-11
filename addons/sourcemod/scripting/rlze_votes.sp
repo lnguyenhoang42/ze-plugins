@@ -15,7 +15,7 @@ public Plugin myinfo =
     author      = RLZE_AUTHOR,
     description = "Player-started votes: !voteslay, !votemute, !votegag and !votekick.",
     version     = RLZE_VERSION,
-    url         = "https://github.com/SRonaldooo/redline-ze"
+    url         = "https://github.com/redline-ze/ze-plugins"
 };
 
 // ========================================================================
