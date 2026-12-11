@@ -1,6 +1,6 @@
 # Redline ZE: manual release test
 
-Run this before tagging a release, on the VPS, after the deploy checklist in `CLAUDE.md`
+Run this before tagging a release, on the VPS, after the deploy checklist in `AGENTS.md`
 (stale `cfg/sourcemod/redline_ze_*.cfg` deleted, all 7 plugins compiled with `spcomp64 -E`).
 
 You need: you + at least 1 friend or bot (`tf_bot_add 3` works for most steps), rcon or the server

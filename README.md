@@ -286,7 +286,7 @@ redline-ze/
 │   └── test_servercmd_sanitizer.py            # Regression tests for the server-command sanitizer
 ├── build.sh                                   # Local Linux/WSL compilation helper
 ├── CHANGELOG.md                               # Release notes for every version
-├── CLAUDE.md                                  # Contributor / agent guide (build, versioning, deploy)
+├── AGENTS.md                                  # Contributor / agent guide (build, versioning, deploy)
 ├── LICENSE                                    # GNU General Public License v3.0
 └── README.md
 ```
