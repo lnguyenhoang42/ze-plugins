@@ -21,7 +21,7 @@ Redline ZE is split into seven independent plugins communicating through a light
 | **Map Bridge** | `rlze_mapbridge.smx` | Loads per-map profiles, handles **hit-to-press switches**, glows and boss HUD, provides owner-only flashlights and stage auto-win, and suppresses **VoiceSubtitle** text and silent `/command` chat triggers (public `!commands` stay visible) without disabling the commands or voice audio. |
 | **Map Items** | `rlze_items.smx` | Pickup / use / drop of ported CS:S map items (carrier prop + pickup relay, middle-click or `!item` to use, `!drop` to drop), glowing orbs and a left-side item HUD. |
 | **Player Votes** | `rlze_votes.smx` | Player-started `!voteslay`, `!votemute` (voice), `!votegag` (chat) and `!votekick` with a pass ratio, a minimum Yes count, cooldowns, admin immunity and a temporary rejoin block after a kick. |
-| **Player Feedback** | `rlze_feedback.smx` | `!suggest` and `!bug`: player feedback tagged with SteamID, map, round, team, class and (for bugs) position, posted to a Discord channel and saved to a server log. Needs the [REST in Pawn](https://github.com/ErikMinekus/sm-ripext) extension for Discord. |
+| **Player Feedback** (unreleased, on `main` since v1.3.9) | `rlze_feedback.smx` | `!suggest` and `!bug`: player feedback tagged with SteamID, map, round, team, class and (for bugs) position, posted to a Discord channel and saved to a server log. Needs the [REST in Pawn](https://github.com/ErikMinekus/sm-ripext) extension for Discord. |
 | **Combat & Physics** | `rlze_combat.smx` | Adds stronger knockback and oncoming-momentum arrest, syringe pin-stalls, faster ladder climbing/strafe, Sniper melee wall-climb, Human Pyro airblast cooldown, fall-damage reduction, Atomizer limits, and infinite ammo. |
 | **Class Kits & Leader** | `rlze_classes.smx` | Adds Jumper/Jetpack bans, faster Spy cloak drain and Cloak-and-Dagger blocking, builder-only Human Engineer teleporters, existing Engineer/Spy kits, Zombie ESP, and an **8-second Tactical Leader beacon cooldown**. |
 
@@ -150,6 +150,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_hide_chat_triggers` | `1` | Hide silent `/command` trigger text while commands still run. Public `!commands` (e.g. `!rtv`, `!nominate`) stay visible. |
 | `sm_rlze_hide_team_joins` | `1` | Hide the "*player* joined team RED/BLU" chat spam (infections move players constantly). |
 | `sm_rlze_shootable_debris` | `1` | Make CS:S debris-collision physboxes (e.g. bosses) hittable by TF2 bullets. |
+| `sm_rlze_glow_edict_reserve` | `256` | Skip the glow orbs once fewer than this many free edicts are left (logged once per round); buttons and breakables keep their colour tint. |
 | `sm_rlze_rocket_homing` | `1` | Survivor Soldier rockets curve toward the entities a map profile lists in `homing_targets` (maps without that key are unaffected). |
 | `sm_rlze_rocket_homing_turn` | `0.10` | How hard a homing rocket turns each tick. |
 | `sm_rlze_rocket_homing_range` | `1500.0` | Rockets only home on a target closer than this. |
@@ -305,7 +306,7 @@ redline-ze/
 │   └── rlze_feedback.sp                       # !suggest / !bug → Discord webhook + server log
 ├── tools/
 │   ├── css2tf2_porter.py                      # CS:S → TF2 BSP porter (entities, assets, map profile)
-│   ├── port_map.sh                            # Download + port + deploy wrapper
+│   ├── port_map.sh                            # Download + port + FastDL wrapper (--mapcycle to add to rotation)
 │   ├── audit_missing.py                       # Lists assets a ported map still lacks
 │   └── test_servercmd_sanitizer.py            # Regression tests for the server-command sanitizer
 ├── build.sh                                   # Local Linux/WSL compilation helper

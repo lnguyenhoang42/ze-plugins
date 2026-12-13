@@ -1,38 +1,46 @@
 #!/usr/bin/env bash
-# tools/port_map.sh - CS:S Map Downloader + TF2 Porter + FastDL + Mapcycle Registrar
+# tools/port_map.sh - CS:S Map Downloader + TF2 Porter + FastDL (+ optional Mapcycle Registrar)
 set -euo pipefail
 
 # ==============================================================================
-# LIVE UBUNTU VPS PATHS
+# PATHS: defaults match the live Ubuntu VPS; override any of them from the environment,
+# e.g.  TF2_DIR=/srv/tf2/tf FASTDL_MAPS_DIR=/srv/fastdl/maps bash tools/port_map.sh ze_foo
 # ==============================================================================
-CSS_VPK="$HOME/css_assets/cstrike/cstrike_pak_dir.vpk"
-RAW_MAPS_DIR="$HOME/raw_css_maps"
-TF2_DIR="$HOME/tf2server/tf"
-FASTDL_MAPS_DIR="/var/www/html/tf/maps"
+CSS_VPK="${CSS_VPK:-$HOME/css_assets/cstrike/cstrike_pak_dir.vpk}"
+RAW_MAPS_DIR="${RAW_MAPS_DIR:-$HOME/raw_css_maps}"
+TF2_DIR="${TF2_DIR:-$HOME/tf2server/tf}"
+FASTDL_MAPS_DIR="${FASTDL_MAPS_DIR:-/var/www/html/tf/maps}"
 # ==============================================================================
 
 if [ "$#" -lt 1 ]; then
     echo "Usage:"
-    echo "  bash tools/port_map.sh <ze_mapname>            # Auto-downloads, ports, FastDLs, & registers mapcycle"
+    echo "  bash tools/port_map.sh <ze_mapname>            # Auto-downloads, ports & FastDLs (no mapcycle change)"
     echo "  bash tools/port_map.sh <path/to/ze_map.bsp>    # Ports an existing local .bsp"
     echo ""
     echo "Optional flags after map name:"
     echo "  --scale 0.75       Player hull/model scale (default: 0.75, 0 to disable)"
     echo "  --no-fall-dmg      Disable fall damage map-wide"
-    echo "  --no-mapcycle      Do not add map to mapcycle.txt / nominations"
-    echo "  --force-mapcycle   Add to mapcycle.txt even if Tier 2 Materia items detected"
+    echo "  --mapcycle         Also add the map to mapcycle.txt / nominations (off by default: the rotation is curated)"
+    echo "  --force-mapcycle   Like --mapcycle, even if Tier 2 Materia items were detected"
+    echo "  (other flags go to css2tf2_porter.py, e.g. --allow-servercmd VERB: review the map's commands first)"
+    echo ""
+    echo "Paths come from CSS_VPK, RAW_MAPS_DIR, TF2_DIR and FASTDL_MAPS_DIR (defaults: the VPS layout)."
     exit 1
 fi
 
 ARG_MAP="$1"
 shift
 
-MODE_MAPCYCLE="auto"
+MODE_MAPCYCLE="skip"  # opt-in: --mapcycle / --force-mapcycle
 PORTER_ARGS=()
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --no-mapcycle)
+        --mapcycle)
+            MODE_MAPCYCLE="auto"
+            shift
+            ;;
+        --no-mapcycle)  # the default now; still accepted so old command lines keep working
             MODE_MAPCYCLE="skip"
             shift
             ;;
@@ -153,7 +161,7 @@ if grep -q "Classification: Tier 2" "$OUT_CFG" 2>/dev/null; then
 fi
 
 if [ "$MODE_MAPCYCLE" = "skip" ]; then
-    echo "[*] Skipped mapcycle registration (--no-mapcycle)."
+    echo "[*] Not added to mapcycle/nominations (pass --mapcycle to add it once the map is playtested)."
 elif [ "$IS_TIER2" -eq 1 ] && [ "$MODE_MAPCYCLE" != "force" ]; then
     echo "[!] Tier 2 (Materia) map detected — skipped public mapcycle/nominations."
     echo "    (Test privately with 'sm_map $OUT_NAME', or pass --force-mapcycle to add anyway.)"

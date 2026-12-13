@@ -19,6 +19,9 @@ jobs:
       - name: Validate map profiles
         run: python3 tools/validate_profiles.py
 
+      - name: Check version strings match RLZE_VERSION
+        run: python3 tools/check_versions.py
+
       - name: Porter unit tests
         run: python3 -m unittest discover -s tools -p 'test_*.py'
 

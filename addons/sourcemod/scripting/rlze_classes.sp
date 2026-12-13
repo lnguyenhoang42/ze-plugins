@@ -20,7 +20,7 @@ public Plugin myinfo =
     name        = "[Redline ZE] Special Class Kits & Tactical Leader",
     author      = RLZE_AUTHOR,
     description = "Engineer Mini-Sentry & metal regen, Spy Freeze Mines & Spy-cicle, Zombie ESP, and !vl Leader.",
-    version     = "1.3.9",
+    version     = RLZE_VERSION,
     url         = "https://github.com/redline-ze/ze-plugins"
 };
 

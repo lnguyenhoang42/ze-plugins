@@ -19,9 +19,11 @@ When in doubt, prefer the existing code's patterns over new inventions.
 | `tools/css2tf2_porter.py` | CS:S → TF2 map porter (Python) |
 | `tools/validate_profiles.py` | Map profile checker (CI); `--maps-dir` mode also checks entity names against BSPs |
 | `tools/audit_missing.py` | Lists materials/models a ported BSP needs but no content source provides |
-| `tools/port_map.sh` | Wrapper for the full port pipeline |
+| `tools/port_map.sh` | Wrapper for the full port pipeline; paths from env vars, mapcycle registration only with `--mapcycle` |
 | `tools/fastdl_sync.sh` | Checks every map's FastDL `.bz2` unpacks to the live BSP (md5), rebuilds stale ones |
-| `tools/test_*.py` | Unit tests for the porter and the profile validator |
+| `tools/check_versions.py` | Version consistency check (CI): every plugin uses `RLZE_VERSION`, README badge and CHANGELOG match |
+| `tools/bsp_entity_patch.py`, `tools/entity_patches/` | Reviewed entity-lump fixes for installed maps (see the README there) |
+| `tools/test_*.py` | Unit tests for the porter, the profile validator and the other tools |
 | `build.sh` | Builds every `rlze_*.sp`; honours `SPCOMP_PATH`, `SM_INCLUDE_PATH` |
 | `.github/workflows/build.yml` | CI: profile validation, Python tests, pinned 64-bit compile, package, tag release |
 | `README.md` / `CHANGELOG.md` / `RELEASE_TEST.md` | Player-facing docs / release notes / manual test script |
@@ -47,11 +49,12 @@ When in doubt, prefer the existing code's patterns over new inventions.
 
 The version string must be **identical** in all of these, and bumped together:
 
-1. `myinfo.version` in all 7 `.sp` files (currently a mix of the literal `"1.3.9"` and `RLZE_VERSION` —
-   prefer `RLZE_VERSION` so there is one source of truth),
-2. `#define RLZE_VERSION` in `addons/sourcemod/scripting/include/redline_ze.inc`,
-3. the README version badge and the "What's New in `vX.Y.Z`" section,
-4. a new `## vX.Y.Z` section in `CHANGELOG.md` (move items out of `## Unreleased`).
+1. `#define RLZE_VERSION` in `addons/sourcemod/scripting/include/redline_ze.inc` (the one source of truth:
+   all 7 `.sp` files use `version = RLZE_VERSION` in `myinfo`; never hardcode a literal there),
+2. the README version badge and the "What's New in `vX.Y.Z`" section,
+3. a new `## vX.Y.Z` section in `CHANGELOG.md` (move items out of `## Unreleased`).
+
+`tools/check_versions.py` (CI) fails if a plugin hardcodes its version, or the badge or CHANGELOG don't match.
 
 `RELEASE_TEST.md` step 0 checks this too (`sm plugins list` shows all 7 with the same version).
 
@@ -70,6 +73,7 @@ Also run before pushing (CI runs these too):
 
 ```
 python3 tools/validate_profiles.py
+python3 tools/check_versions.py
 python3 -m unittest discover -s tools -p 'test_*.py'
 ```
 

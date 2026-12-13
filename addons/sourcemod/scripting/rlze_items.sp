@@ -1011,7 +1011,6 @@ public Action Listener_DropItem(int client, const char[] command, int argc)
         return Plugin_Continue;
     }
 
-    DropItem(idx);
-    PrintToChat(client, "%s \x07EBEBEBDropped \x07FFD700%s\x07EBEBEB.", RLZE_CHAT_TAG, g_sItemDisplay[idx]);
+    DropItem(idx);  // announces the drop to everyone, the dropper included
     return Plugin_Handled;
 }

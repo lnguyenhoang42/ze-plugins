@@ -123,19 +123,21 @@ engine uses `materials/sprites/glow01.vmt`) and asks for both `sky<side>` and `s
 either one is enough. `audit_missing.py` reports both as missing. It also skips `.vvd`/`.vtx`/`.phy`, sounds,
 particles and the extra VMT keys above; `tools/audit/bsp_extract.py` covers those.
 
-## Proposed plugin / profile additions (not implemented)
+## Plugin / profile additions proposed here (status Dec 13)
 
-- **Template-aware items** (`rlze_items`): several maps mark items `templated 1` and their `point_template`
-  removes the carrier at map spawn, so the item never becomes pickable (`rlze_items.sp:236-243`). Hook
-  `point_template` `OnEntitySpawned` and resolve carriers by name prefix.
-- **`extra_button_classes`** profile key: lets mapbridge glow/aim-press `momentary_rot_button` (and other
-  button-like classes) on maps that use them; hit-to-press only scans `func_button`/`func_rot_button`
-  (`rlze_mapbridge.sp:1107-1110`).
-- **`hurt_scale`** profile key: CS:S `trigger_hurt`s tuned for 100 HP players do not kill 9000 HP zombies or
-  300 HP Heavies; a per-map multiplier would avoid one entity patch per laser.
-- **Glow budget**: one `env_sprite` per button/breakable on top of a large map's own entities; a profile switch
-  for `sm_rlze_entity_glows` already exists, so no new key is needed, but `rlze_mapbridge` should log once when
-  it skips an entity above the edict array cap (CODE_REVIEW.md R4).
+These were proposals when the audit ran; all four have since landed on `main`, so the matching MAJOR
+findings above (templated items, `momentary_rot_button`) describe the plugins as they were then.
+
+- **Template-aware items** (`rlze_items`): DONE. Items marked `templated 1` are picked up after their
+  `point_template` spawns them (`OnEntitySpawned`), including `&0001`-style renamed copies.
+- **`extra_button_classes`** profile key: DONE (`rlze_mapbridge`). `ze_winter_bash_v3_b3_tf2` and
+  `ze_mirrors_edge_reborn_v4_3_tf2` list `momentary_rot_button`; turning them by hitting still needs an
+  in-game check.
+- **`hurt_scale`** profile key: DONE (`rlze_mapbridge`); multiplies `trigger_hurt` damage per map.
+- **Glow budget**: DONE. `rlze_mapbridge` logs once per round when it skips an entity above the edict array
+  cap (CODE_REVIEW.md R4), and skips glow orbs when fewer than `sm_rlze_glow_edict_reserve` edicts are free.
+- **`ze_minecraft_adventure_v1_2c_tf2` `exec`**: the installed BSP still had both `exec` outputs (checked on
+  the VPS Dec 13); `tools/entity_patches/ze_minecraft_adventure_v1_2c_tf2.json` removes them.
 
 ## What static analysis could not check
 

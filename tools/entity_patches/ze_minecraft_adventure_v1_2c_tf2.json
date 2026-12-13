@@ -1,0 +1,11 @@
+{
+  "map": "ze_minecraft_adventure_v1_2c_tf2",
+  "note": "The map execs two .cfg files at map spawn through its point_servercommand. Redline sets sv_allow_point_servercommand to always, so that exec runs whatever the cfg holds with server rights. minecraftconfig.cfg (packed in the BSP) only holds Zombie:Reloaded / CS:S settings with no effect in TF2 plus one alias; MinecraftDisableSkins.cfg isn't shipped at all. The current porter drops both statements, but the installed BSP still had them.",
+  "edits": [
+    {
+      "why": "logic_auto: drop the map-driven 'exec minecraftconfig' and 'exec MinecraftDisableSkins' (TF2 needs none of it)",
+      "match": {"classname": "logic_auto", "hammerid": "968260"},
+      "remove_outputs": ["command,Command,exec "]
+    }
+  ]
+}

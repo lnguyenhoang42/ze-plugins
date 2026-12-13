@@ -32,13 +32,13 @@
 #define ITEM_SPYCICLE       649
 
 /**
- * Returns true if the client is currently an active RED Zombie.
- */
-/**
  * Returns true if Redline ZE is enabled on the current map.
  */
 native bool RLZE_IsEnabled();
 
+/**
+ * Returns true if the client is currently an active RED Zombie.
+ */
 native bool RLZE_IsPlayerZombie(int client);
 
 /**

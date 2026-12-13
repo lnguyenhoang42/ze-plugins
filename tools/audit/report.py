@@ -407,11 +407,17 @@ def audit(d):
     # buttons
     btns = [i for c in BUTTON_CLASSES for i in E.by_cls.get(c, [])]
     momentary = E.by_cls.get("momentary_rot_button", [])
+    extra_classes = {c.strip().lower() for c in (prof or {}).get("extra_button_classes", "").split(",") if c.strip()}
     for i in momentary:
         e = ents[i]
-        R.add("H", "MAJOR", "momentary_rot_button is not handled by hit-to-press",
-              f"{desc(e)}; mapbridge only scans func_button/func_rot_button ({MB}:1107-1110, 1550-1551)", NI,
-              "Players can only turn it with +use (tf_allow_player_use 1); playtest, or add momentary_rot_button support.")
+        if "momentary_rot_button" in extra_classes:
+            R.add("H", "MINOR", "momentary_rot_button handled through extra_button_classes",
+                  f"{desc(e)}; the profile lists momentary_rot_button, so mapbridge glows it and presses it on a hit", NI,
+                  "Playtest: hitting it (or holding E) turns it far enough to fire its outputs.")
+        else:
+            R.add("H", "MAJOR", "momentary_rot_button is not handled by hit-to-press",
+                  f"{desc(e)}; the profile's extra_button_classes doesn't list momentary_rot_button", NI,
+                  "Add \"extra_button_classes\" \"momentary_rot_button\" to the profile, then playtest; until then only +use turns it.")
     use_doors = [i for c in ("func_door", "func_door_rotating") for i in E.by_cls.get(c, []) if as_int(kv(ents[i], "spawnflags")) & 256]
     if use_doors:
         R.add("H", "MINOR", "'Use Opens' doors rely on +use",
@@ -518,9 +524,9 @@ def audit(d):
                 R.add("B", "MAJOR", "Item use-button missing", f"items/{iname}: button '{b}' not a func_button/func_rot_button", SV, "Fix the profile.")
         R.playtest.append(f"Item `{ik.get('display', iname)}` ({ik.get('type', '?')}): pick up, use (E/R/Mouse3), drop, re-pick; effect fires and cooldown shows.")
     if templ_gone:
-        R.add("B", "MAJOR", "Templated items not present when rlze_items looks for them",
-              f"{len(templ_gone)} item(s): the point_template removes the carrier at map spawn (spawnflag 1 not set) and no logic_auto re-spawns it with preserved names (spawnflag 2) before the round-start resolve: " + "; ".join(templ_gone),
-              SV, f"rlze_items resolves carriers by exact name once, 1 s after round start ({IT}:808, 236-243); copies spawned later (or renamed &0001 without sf 2) are never tracked. Needs template support (see H).")
+        R.add("B", "MINOR", "Templated items spawned later by their point_template",
+              f"{len(templ_gone)} item(s): the point_template removes the carrier at map spawn (spawnflag 1 not set) and spawns it later: " + "; ".join(templ_gone),
+              NI, "rlze_items picks the carrier up when its point_template fires OnEntitySpawned (renamed &0001 copies included); playtest each pickup.")
     if templ_keep:
         R.add("B", "MINOR", "Templated items that should be found at round start",
               f"{len(templ_keep)} item(s) whose carrier stays in the world or is spawned early with preserved names: " + "; ".join(templ_keep), NI,
@@ -886,12 +892,11 @@ def audit(d):
 
     # ------------------------------------------------------------------ H. plugin-side observations
     if templ_gone:
-        R.notes["H"].append("Proposal: template-aware items in rlze_items (hook point_template OnEntitySpawned and resolve the carrier by name prefix) — "
-                            f"{len(templ_gone)} item(s) here depend on it.")
-    if momentary:
-        R.notes["H"].append(f"Proposal: profile key `extra_button_classes` (e.g. \"momentary_rot_button\") so mapbridge can glow/aim-press {len(momentary)} momentary button(s).")
-    if mid:
-        R.notes["H"].append("Proposal: profile key `hurt_scale` (multiply trigger_hurt damage between 100 and 9000 on spawn) instead of per-map entity patches.")
+        R.notes["H"].append(f"{len(templ_gone)} item(s) here rely on rlze_items' template pickup (point_template OnEntitySpawned).")
+    if momentary and "momentary_rot_button" not in extra_classes:
+        R.notes["H"].append(f"Set profile key `extra_button_classes` \"momentary_rot_button\" so mapbridge can glow/aim-press {len(momentary)} momentary button(s).")
+    if mid and "hurt_scale" not in (prof or {}):
+        R.notes["H"].append("Consider profile key `hurt_scale` (multiplies trigger_hurt damage) instead of per-map entity patches.")
     if not E.by_cls.get("team_round_timer"):
         R.notes["H"].append(f"No team_round_timer in the BSP: rlze_core creates one ({CO}:1673-1695).")
     if d.get("lighting", {}).get("cubemaps", 0) == 0:

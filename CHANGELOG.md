@@ -42,6 +42,13 @@ Release notes for Redline ZE. The newest release is also summarised in the [READ
   * **Rounds always end when a team is gone (`rlze_core`):** The round now ends whenever no Survivor is alive (killed, `kill` / `explode`, disconnected, moved to spectator) or no Zombie is left in play (out of lives, disconnected, spectator). A once-a-second check backs up the event-based one, a disconnecting player is no longer counted as still alive for one frame, and any mid-round team change triggers the check.
   * **A single nuked Zombie counts as a wipe (`rlze_core`):** With only one Zombie in play, one map kill now ends the round as a Survivor win (as in CS:S); before, the wipe needed at least 2 map kills, so on a small server the nuke never ended the round.
   * **Round-end safety net (`rlze_core`):** Every plugin-ended round is logged with its reason. If the win didn't take 1.5 s later, the plugin retries through the map's own `game_round_win`, and as a last resort restarts the round (`mp_restartgame 1`), instead of the round running on with Redline's checks switched off.
+* **Review follow-ups (Dec 13):**
+  * **Button lookup is cached (`rlze_mapbridge`):** Hit-to-press used to walk the whole entity list for every shot fired (each pellet and minigun bullet goes through the crit check). Buttons are now collected once at round setup, plus any a map spawns later, and each shot only checks that list.
+  * **Glow orbs respect edict headroom (`rlze_mapbridge`):** Once fewer than `sm_rlze_glow_edict_reserve` (`256`) edicts are free, the remaining glow orbs are skipped for that round and the server log says so once; buttons and breakables keep their colour tint.
+  * **`ze_minecraft_adventure_v1_2c_tf2`:** New entity patch removes the map's `exec minecraftconfig` / `exec MinecraftDisableSkins` at map spawn. The installed map still ran them through its `point_servercommand` (the cfg only holds CS:S/Zombie:Reloaded settings, but a map-driven `exec` runs with server rights).
+  * **Momentary buttons:** `ze_winter_bash_v3_b3_tf2` (two cogs) and `ze_mirrors_edge_reborn_v4_3_tf2` (the crank) now list `momentary_rot_button` in `extra_button_classes`, so they glow and react to hits.
+  * **One drop message (`rlze_items`):** Dropping an item with the TF2 drop key no longer prints a second, private "Dropped" line under the public one.
+  * **Tooling:** All 7 plugins take their version from `RLZE_VERSION`, and CI checks it (`tools/check_versions.py`) against the README badge and CHANGELOG. `tools/port_map.sh` reads its paths from `CSS_VPK`, `RAW_MAPS_DIR`, `TF2_DIR` and `FASTDL_MAPS_DIR` and only adds a map to the mapcycle/nominations with `--mapcycle` (the rotation is curated). Audit docs updated for the features that landed since the audit.
 
 ## v1.3.9
 

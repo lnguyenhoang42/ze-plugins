@@ -25,7 +25,7 @@ public Plugin myinfo =
     name        = "[Redline ZE] Map Bridge, Stage Timers & Entity Glows",
     author      = RLZE_AUTHOR,
     description = "Map-Profile loader, hit-to-press map switches, F-key !fl flashlight, stage auto-win, HUD timers & 3D glows.",
-    version     = "1.3.9",
+    version     = RLZE_VERSION,
     url         = "https://github.com/redline-ze/ze-plugins"
 };
 
@@ -52,6 +52,7 @@ ConVar g_cvBlockVoiceSubtitles;
 ConVar g_cvHideChatTriggers;
 ConVar g_cvHideTeamJoins;
 ConVar g_cvShootableDebris;
+ConVar g_cvGlowEdictReserve;
 
 Regex  g_hTimeRegex;
 Regex  g_hStageWinRegex;
@@ -70,8 +71,10 @@ ConVar    g_cvRocketHomingTurn;
 ConVar    g_cvRocketHomingRange;
 ConVar    g_cvRocketHomingCone;
 ArrayList g_hProfileExtraButtonClasses;   // profile "extra_button_classes": more button-like classnames
+ArrayList g_hButtonRefs;                  // EntRefs of every pressable button: rebuilt at round setup, extended on later spawns (no entity-list walk per shot)
 float     g_flProfileHurtScale = 1.0;     // profile "hurt_scale": trigger_hurt damage multiplier
 bool      g_bEdictCapLogged;              // R4: logged this round that an entity above the cap was skipped
+bool      g_bGlowSpriteSkipLogged;        // logged this round that glow orbs were skipped for edict headroom
 ArrayList g_hProfileCvarNames;
 ArrayList g_hProfileCvarValues;
 ArrayList g_hRestorableCvarNames;
@@ -125,6 +128,7 @@ public void OnPluginStart()
     g_cvRocketHomingCone    = CreateConVar("sm_rlze_rocket_homing_cone", "40.0", "Rockets only home on a target within this many degrees of where they fly (a shot must be aimed roughly at the boss).", _, true, 5.0, true, 90.0);
     CreateTimer(1.0, Timer_RefreshHomingTargets, _, TIMER_REPEAT);
     g_cvShootableDebris     = CreateConVar("sm_rlze_shootable_debris", "1", "Make CS:S 'debris' physboxes (boss hitboxes) hittable by TF2 bullets while players still walk through them.", _, true, 0.0, true, 1.0);
+    g_cvGlowEdictReserve    = CreateConVar("sm_rlze_glow_edict_reserve", "256", "Glow orbs (env_sprite) are skipped once fewer than this many free edicts are left, so cosmetics never cause 'no free edicts' on a crowded map. Buttons and breakables keep their colour tint.", _, true, 0.0, true, 1024.0);
 
     AutoExecConfig(true, "redline_ze_mapbridge");
 
@@ -141,6 +145,7 @@ public void OnPluginStart()
     g_hHomingTargetRefs      = new ArrayList();
     g_hHomingRockets         = new ArrayList();
     g_hProfileExtraButtonClasses = new ArrayList(ByteCountToCells(BUF_MED));
+    g_hButtonRefs            = new ArrayList();
     g_hProfileCvarNames      = new ArrayList(ByteCountToCells(BUF_MED));
     g_hProfileCvarValues     = new ArrayList(ByteCountToCells(BUF_MED));
     g_hRestorableCvarNames   = new ArrayList(ByteCountToCells(BUF_MED));
@@ -749,6 +754,30 @@ void MakeDebrisShootable(int ent)
     }
 }
 
+bool IsPressableButtonClass(const char[] classname)
+{
+    if (StrEqual(classname, "func_button") || StrEqual(classname, "func_rot_button"))
+    {
+        return true;
+    }
+
+    char cls[BUF_MED];
+    for (int i = 0; i < g_hProfileExtraButtonClasses.Length; i++)
+    {
+        g_hProfileExtraButtonClasses.GetString(i, cls, sizeof(cls));
+        if (StrEqual(classname, cls, false))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+public void OnButtonSpawnPost(int entity)
+{
+    g_hButtonRefs.Push(EntIndexToEntRef(entity));
+}
+
 bool IsShootableClass(const char[] classname)
 {
     return StrEqual(classname, "func_breakable") || StrContains(classname, "func_physbox") == 0
@@ -764,6 +793,10 @@ public void OnEntityCreated(int entity, const char[] classname)
     if (IsShootableClass(classname))
     {
         SDKHook(entity, SDKHook_SpawnPost, OnShootableSpawnPost);
+    }
+    else if (IsPressableButtonClass(classname))
+    {
+        SDKHook(entity, SDKHook_SpawnPost, OnButtonSpawnPost);
     }
     else if (StrEqual(classname, "math_counter"))
     {
@@ -1415,23 +1448,6 @@ bool TryPressLookedAtButton(int client)
 
 int FindAimedButton(int client)
 {
-    int btn = FindAimedButtonOfClass(client, "func_button");
-    if (btn == -1)
-    {
-        btn = FindAimedButtonOfClass(client, "func_rot_button");
-    }
-
-    char cls[BUF_MED];
-    for (int i = 0; btn == -1 && i < g_hProfileExtraButtonClasses.Length; i++)
-    {
-        g_hProfileExtraButtonClasses.GetString(i, cls, sizeof(cls));
-        btn = FindAimedButtonOfClass(client, cls);
-    }
-    return btn;
-}
-
-int FindAimedButtonOfClass(int client, const char[] classname)
-{
     float eyePos[VEC3_LEN];
     float eyeAng[VEC3_LEN];
     float fwd[VEC3_LEN];
@@ -1441,10 +1457,16 @@ int FindAimedButtonOfClass(int client, const char[] classname)
 
     int   bestEnt = -1;
     float bestDot = 0.65;
-    int   ent     = -1;
 
-    while ((ent = FindEntityByClassname(ent, classname)) != -1)
+    for (int i = g_hButtonRefs.Length - 1; i >= 0; i--)
     {
+        int ent = EntRefToEntIndex(g_hButtonRefs.Get(i));
+        if (ent == INVALID_ENT_REFERENCE)
+        {
+            g_hButtonRefs.Erase(i);  // removed since it was cached
+            continue;
+        }
+
         if (IsIgnoredAdminButton(ent) || IsButtonCarriedByPlayer(ent))
         {
             continue;
@@ -1870,6 +1892,7 @@ public Action Timer_SetupMapEntities(Handle timer)
 
     CleanupButtonSprites();
     g_bEdictCapLogged = false;
+    g_bGlowSpriteSkipLogged = false;
 
     for (int i = 0; i < MAX_EDICT_LIMIT; i++)
     {
@@ -1877,6 +1900,7 @@ public Action Timer_SetupMapEntities(Handle timer)
         g_bButtonPressedOnce[i]   = false;
     }
 
+    g_hButtonRefs.Clear();
     SetupMapButtons("func_button");
     SetupMapButtons("func_rot_button");
 
@@ -1904,6 +1928,9 @@ void SetupMapButtons(const char[] classname)
     int ent = -1;
     while ((ent = FindEntityByClassname(ent, classname)) != -1)
     {
+        // Cached even when ignored: FindAimedButton re-checks the ignore list on every lookup
+        g_hButtonRefs.Push(EntIndexToEntRef(ent));
+
         if (IsIgnoredAdminButton(ent))
         {
             continue;
@@ -1935,6 +1962,19 @@ void SetupMapButtons(const char[] classname)
 
 int SpawnButtonGlowSprite(int buttonEnt, const char[] rgbColor, float scale = 0.45)
 {
+    // Edict headroom guard: the orbs are cosmetic, players' weapons and projectiles are not
+    int used = GetEntityCount();
+    if (used >= GetMaxEntities() - g_cvGlowEdictReserve.IntValue)
+    {
+        if (!g_bGlowSpriteSkipLogged)
+        {
+            g_bGlowSpriteSkipLogged = true;
+            LogMessage("[Redline ZE] %d of %d edicts in use: skipping the remaining button/breakable glow orbs this round (sm_rlze_glow_edict_reserve %d). Tints stay.",
+                used, GetMaxEntities(), g_cvGlowEdictReserve.IntValue);
+        }
+        return INVALID_ENT_REFERENCE;
+    }
+
     int sprite = CreateEntityByName("env_sprite");
     if (sprite == -1)
     {
