@@ -204,7 +204,13 @@ def check(path: Path, known_cvars: dict, bsp_names: set[str] | None):
                 if not isinstance(ibody, list):
                     E(iline, f"item '{iname}' must be a block")
                     continue
-                fields = {fk.lower(): (fv, fl) for fk, fv, fl in ibody}
+                # SourceMod KeyValues reads the FIRST of two equal keys; keep that one and flag the rest
+                fields = {}
+                for fk, fv, fl in ibody:
+                    if fk.lower() in fields:
+                        E(fl, f"item '{iname}': duplicate key '{fk}' (the plugin only reads the first one)")
+                    else:
+                        fields[fk.lower()] = (fv, fl)
                 for fk, _, fl in ibody:
                     if fk.lower() not in ITEM_KEYS:
                         E(fl, f"item '{iname}': unknown key '{fk}'")

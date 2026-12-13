@@ -103,7 +103,6 @@ def main():
                         miss["textures"].append((f"{n_norm} -> {dep}", norm(dep) in css))
             elif n_norm.endswith(".mdl"):
                 data = pak_zip.read(n)
-                num_tex, tex_idx = __import__("struct").unpack_from("<ii", data, 204)
                 cands = P.parse_mdl_materials(data)
                 per_tex = {}
                 for c in cands:

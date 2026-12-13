@@ -111,14 +111,18 @@ class BSPFile:
     def __init__(self, path: Path) -> None:
         self.path = path
         raw = path.read_bytes()
+        if len(raw) < 8 + HEADER_LUMPS * 16 + 4:
+            raise ValueError(f"Truncated BSP: {len(raw)} bytes is shorter than the header")
         magic, self.version = struct.unpack_from("<4si", raw, 0)
         if magic != HEADER_MAGIC or self.version not in (19, 20):
             raise ValueError(f"Unsupported BSP header: magic={magic!r}, version={self.version}")
 
         self.lumps: list[LumpEntry] = []
         offset = 8
-        for _ in range(HEADER_LUMPS):
+        for i in range(HEADER_LUMPS):
             fileofs, filelen, ver, fourcc = struct.unpack_from("<iii4s", raw, offset)
+            if filelen > 0 and (fileofs < 0 or fileofs + filelen > len(raw)):
+                raise ValueError(f"Truncated or corrupt BSP: lump {i} ({fileofs}+{filelen}) is past the end of the file ({len(raw)} bytes)")
             chunk = raw[fileofs : fileofs + filelen] if filelen > 0 else b""
             self.lumps.append(LumpEntry(fileofs, filelen, ver, fourcc, chunk))
             offset += 16
@@ -812,7 +816,7 @@ def parse_mdl_materials(mdl_bytes: bytes) -> list[str]:
     tex_names: list[str] = []
     for i in range(max(0, min(num_tex, 128))):
         base = tex_idx + i * 64
-        if base + 4 > len(mdl_bytes):
+        if base < 0 or base + 4 > len(mdl_bytes):
             break
         (name_ofs,) = struct.unpack_from("<i", mdl_bytes, base)
         s_pos = base + name_ofs
@@ -824,7 +828,7 @@ def parse_mdl_materials(mdl_bytes: bytes) -> list[str]:
     cd_dirs: list[str] = []
     for i in range(max(0, min(num_cd, 64))):
         ptr_pos = cd_idx + i * 4
-        if ptr_pos + 4 > len(mdl_bytes):
+        if ptr_pos < 0 or ptr_pos + 4 > len(mdl_bytes):
             break
         (str_ofs,) = struct.unpack_from("<i", mdl_bytes, ptr_pos)
         if 0 <= str_ofs < len(mdl_bytes):

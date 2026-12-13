@@ -29,7 +29,7 @@ Release: `v_____`  Tester: `_____`  Date: `_____`
 - [ ] Next round: everyone is back on BLU, no leftover buffs, scale or Zombie HP.
 - [ ] A single Zombie falling into a kill pit does **not** end the round as a Survivor win.
 - [ ] Mid-round join: a new player is made a Zombie after the outbreak.
-- [ ] (needs fix D2) Spy alive at round start gets the "Spy Kit" chat line and can plant a Freeze Mine (R / Attack with the Sapper).
+- [ ] (may fail: fix D2 is on hold) Spy alive at round start gets the "Spy Kit" chat line and can plant a Freeze Mine (R / Attack with the Sapper).
 
 ## 1b. ZM survival mode (any ported `zm_*` map, if one is installed)
 
@@ -98,13 +98,13 @@ Release: `v_____`  Tester: `_____`  Date: `_____`
 
 ## 9. Core absent or loaded late (do last; restore afterwards)
 
-- [ ] (needs fix D1) `sm plugins unload rlze_core`: other plugins stay **Running** (not "Error") in `sm plugins list`,
+- [ ] `sm plugins unload rlze_core`: other plugins stay **Running** (not "Error") in `sm plugins list`,
       button glows and flashlights disappear, and the cvars from section 3 go back to the server's values.
 - [ ] With core unloaded, play 1 minute: no Redline rules apply, no new errors in `errors_*.log`.
       `!classinfo`, `!item`, `!fl`, `!stuck` don't throw errors.
 - [ ] `sm plugins load rlze_core` mid-round: Redline resumes (RED players count as Zombies), buttons glow again.
 - [ ] `sm plugins reload rlze_core` during setup: the outbreak countdown restarts once (not twice as fast).
-- [ ] (needs fix D1) Server restart with `rlze_core.smx` moved out of `plugins/`: the other 6 load and stay idle; votes still work.
+- [ ] Server restart with `rlze_core.smx` moved out of `plugins/`: the other 6 load and stay idle; votes still work.
       Put `rlze_core.smx` back and restart.
 
 ## Sign-off

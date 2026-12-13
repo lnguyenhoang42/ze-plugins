@@ -38,6 +38,8 @@ public Plugin myinfo =
 //
 // Spam limits: a per-player cooldown and a per-player cap per map, both keyed by SteamID so a
 // reconnect does not reset them. Admins (sm_rlze_feedback_nolimit override, default flag b) skip them.
+// Discord posts, admins' included, go out at most one per DISCORD_SEND_INTERVAL seconds through a small
+// queue, so a burst of reports stays under Discord's per-webhook rate limit.
 // ========================================================================
 
 #define KIND_SUGGEST 0
@@ -48,6 +50,9 @@ public Plugin myinfo =
 #define TEXT_MAX     1000
 #define TEXT_BUF     (TEXT_MAX + 1)
 #define ESCAPED_BUF  (TEXT_MAX * 4 + 1)
+
+#define DISCORD_SEND_INTERVAL 1.0   // seconds between webhook posts (Discord allows about 5 per 2 s)
+#define DISCORD_QUEUE_MAX     20    // posts waiting beyond this are only kept in the local log
 
 static const char g_sKindName[3][]  = { "suggestion", "bug report", "test message" };
 static const char g_sKindTag[3][]   = { "SUGGEST", "BUG", "TEST" };
@@ -75,6 +80,10 @@ StringMap g_hMapCount;      // player key -> submissions this map
 int   g_iRound;
 float g_flRoundStart;
 
+ArrayList g_hSendQueue;      // DataPacks: webhook index, callback value, JSONObject payload
+Handle    g_hSendTimer;
+float     g_flNextSend;      // engine time the next post may go out
+
 public void OnPluginStart()
 {
     g_cvEnabled   = CreateConVar("sm_rlze_feedback", "1", "Allow players to send !suggest / !bug feedback.", _, true, 0.0, true, 1.0);
@@ -95,6 +104,7 @@ public void OnPluginStart()
 
     g_hNextAllowed = new StringMap();
     g_hMapCount    = new StringMap();
+    g_hSendQueue   = new ArrayList();
 
     BuildPath(Path_SM, g_sLogPath, sizeof(g_sLogPath), "logs/rlze_feedback.log");
     g_flRoundStart = GetGameTime(); // late load: OnMapStart has not run
@@ -429,7 +439,12 @@ void WriteLocalLog(int client, int kind, const char[] text)
         FormatEx(pos, sizeof(pos), " | setpos %.0f %.0f %.0f", origin[AXIS_X], origin[AXIS_Y], origin[AXIS_Z]);
     }
 
-    LogToFileEx(g_sLogPath, "[%s] %N <%s> | %s | round %s | %s%s | %s", g_sKindTag[kind], client, auth, map, round, team, pos, text);
+    // Player names can hold control characters: clean them so a name can't start a fake log line
+    char name[MAX_NAME_LENGTH];
+    GetClientName(client, name, sizeof(name));
+    CleanText(name);
+
+    LogToFileEx(g_sLogPath, "[%s] %s <%s> | %s | round %s | %s%s | %s", g_sKindTag[kind], name, auth, map, round, team, pos, text);
 }
 
 // ------------------------------------------------------------------------
@@ -536,11 +551,75 @@ void SendToDiscord(int client, int kind, const char[] text)
     delete embeds;
     delete mentions;
 
-    HTTPRequest request = new HTTPRequest(g_sWebhook[kind == KIND_BUG ? KIND_BUG : KIND_SUGGEST]);
-    request.Timeout = 15;
-
     int userid = inGame ? GetClientUserId(client) : 0;
-    request.Post(payload, OnWebhookDone, (userid << 2) | kind);
+    QueueWebhookPost(kind == KIND_BUG ? KIND_BUG : KIND_SUGGEST, payload, (userid << 2) | kind);
+}
+
+// Posts now when the rate limit allows and nothing is waiting, otherwise queues. Takes the payload.
+void QueueWebhookPost(int hook, JSONObject payload, int value)
+{
+    float now = GetEngineTime();
+    if (g_hSendQueue.Length == 0 && now >= g_flNextSend)
+    {
+        PostWebhook(hook, payload, value);
+        return;
+    }
+
+    if (g_hSendQueue.Length >= DISCORD_QUEUE_MAX)
+    {
+        delete payload;
+        int kind = value & 3;
+        LogError("Too many feedback posts waiting for Discord; this %s is only in logs/rlze_feedback.log.", g_sKindName[kind]);
+        int client = GetClientOfUserId(value >> 2);
+        if (kind != KIND_TEST && client > 0 && IsClientInGame(client))
+        {
+            PrintToChat(client, "%s \x07EBEBEBThanks! Your %s was saved for the team.", RLZE_CHAT_TAG, g_sKindName[kind]);
+        }
+        return;
+    }
+
+    DataPack pack = new DataPack();
+    pack.WriteCell(hook);
+    pack.WriteCell(value);
+    pack.WriteCell(payload);
+    g_hSendQueue.Push(pack);
+    if (g_hSendTimer == null)
+    {
+        float wait = g_flNextSend - now;
+        g_hSendTimer = CreateTimer((wait > 0.1) ? wait : 0.1, Timer_SendQueued);
+    }
+}
+
+public Action Timer_SendQueued(Handle timer)
+{
+    g_hSendTimer = null;
+    if (g_hSendQueue.Length == 0)
+    {
+        return Plugin_Stop;
+    }
+
+    DataPack pack = view_as<DataPack>(g_hSendQueue.Get(0));
+    g_hSendQueue.Erase(0);
+    pack.Reset();
+    int hook = pack.ReadCell();
+    int value = pack.ReadCell();
+    JSONObject payload = view_as<JSONObject>(pack.ReadCell());
+    delete pack;
+    PostWebhook(hook, payload, value);
+
+    if (g_hSendQueue.Length > 0)
+    {
+        g_hSendTimer = CreateTimer(DISCORD_SEND_INTERVAL, Timer_SendQueued);
+    }
+    return Plugin_Stop;
+}
+
+void PostWebhook(int hook, JSONObject payload, int value)
+{
+    g_flNextSend = GetEngineTime() + DISCORD_SEND_INTERVAL;
+    HTTPRequest request = new HTTPRequest(g_sWebhook[hook]);
+    request.Timeout = 15;
+    request.Post(payload, OnWebhookDone, value);
     delete payload; // ripext frees the request itself once it completes
 }
 

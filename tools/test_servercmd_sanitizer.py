@@ -97,6 +97,25 @@ class SanitizerTests(unittest.TestCase):
         outputs, _ = run(SRV, relay("r,AddOutput,OnUser1 srv:Command:say hi:0:-1,0,-1"))
         self.assertEqual(outputs, ["r,AddOutput,OnUser1 srv:Command:say hi:0:-1,0,-1"])
 
+    def test_addoutput_colons_in_command_match_engine(self):
+        # CBaseEntity::InputAddOutput turns every ':' after the output name into ',' and the event
+        # action is then split on ',': the command is exactly the third field, so "say a" is all that
+        # runs; the rest lands in the delay / times fields (atof / atoi), never in the command.
+        outputs, _ = run(SRV, relay("r,AddOutput,OnUser1 srv:Command:say a:b;" + EVIL + ":0:-1,0,-1"))
+        self.assertEqual(len(outputs), 1)
+        added = outputs[0].split(",", 4)[2]
+        engine_fields = added.partition(" ")[2].replace(":", ",").split(",")
+        self.assertEqual(engine_fields[1], "Command")
+        self.assertEqual(engine_fields[2], "say a")
+
+    def test_nested_addoutput_command_cannot_reach_engine(self):
+        # The nested AddOutput only gets "OnTrigger srv" (all later ':' were split off by the outer one)
+        outputs, _ = run(SRV, relay("r,AddOutput,OnUser1 r2:AddOutput:OnTrigger srv:Command:" + EVIL + ":0:1,0,-1"))
+        for o in outputs:
+            added = o.split(",", 4)[2]
+            fields = added.partition(" ")[2].replace(":", ",").split(",")
+            self.assertNotIn("rcon_password", fields[2])
+
     def test_nested_addoutput_keyvalue_kept(self):
         # ze_paranoid_rezurrection uses this for delayed gravity / health / targetname changes
         out = "r,AddOutput,OnUser1 !self:addoutput:gravity 0.25:0.00:1,0,-1"

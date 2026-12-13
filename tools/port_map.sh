@@ -90,7 +90,7 @@ OUT_NAME="${RAW_NAME}_tf2"
 if [ ! -x "$VENV_DIR/bin/python" ]; then
     echo "[*] Creating Python virtual environment in $VENV_DIR..."
     python3 -m venv "$VENV_DIR"
-    "$VENV_DIR/bin/pip" install --upgrade pip vpk
+    "$VENV_DIR/bin/pip" install --require-hashes -r "$REPO_ROOT/tools/requirements-port.txt"
 fi
 
 # 2. Verify CS:S VPK & TF2 server paths exist

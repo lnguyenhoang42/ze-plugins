@@ -179,6 +179,7 @@ public void OnClientPutInServer(int client)
 
 public void OnClientDisconnect(int client)
 {
+    RestoreLoosenedBuildings(client);
     g_iVoteTarget[client] = 0;
     g_iMinesLeft[client] = 0;
     g_bMinesGrantedThisRound[client] = false;
@@ -193,6 +194,10 @@ public void OnClientDisconnect(int client)
 public void OnPluginEnd()
 {
     ClearAllMines();
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        RestoreLoosenedBuildings(i);
+    }
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -469,7 +474,8 @@ public Action Timer_DrainSpyCloak(Handle timer)
 }
 
 // ========================================================================
-// 1. Engineer Kit// ========================================================================
+// 1. Engineer Kit
+// ========================================================================
 // 1. Engineer Kit: True Pre-Spawn Mini-Sentry & Live HUD Metal Regen
 // ========================================================================
 
@@ -551,7 +557,7 @@ void TrackExistingBuildings()
 
 public void OnClientPreThink(int client)
 {
-    g_iLoosenedCount[client] = 0;
+    RestoreLoosenedBuildings(client); // normally already done by PostThinkPost; never lose a saved group
     if (g_hBuildings.Length == 0 || !g_cvBuildingPassThrough.BoolValue || !IsPlayerAlive(client)
         || TF2_GetClientTeam(client) != TFTeam_Blue || !IsRedlineRound() || RLZE_IsPlayerZombie(client))
     {
@@ -582,6 +588,13 @@ public void OnClientPreThink(int client)
 }
 
 public void OnClientPostThinkPost(int client)
+{
+    RestoreLoosenedBuildings(client);
+}
+
+// Puts back the collision group of every building loosened for this player's think. Also run on
+// disconnect and unload so a building can never stay non-solid if a think was cut short.
+void RestoreLoosenedBuildings(int client)
 {
     for (int n = g_iLoosenedCount[client] - 1; n >= 0; n--)
     {
@@ -1427,7 +1440,12 @@ void ShowClassInfo(int client, bool zombie, TFClassType cls, bool automatic)
         AddHumanClassLines(panel, cls);
         panel.DrawText(" ");
         panel.DrawText("All Survivors: shooting Zombies knocks them back.");
-        panel.DrawText("E near a glowing orb grabs a map item, Mouse3 uses it.");
+        // Items are picked up by walking into them; the use key is rlze_items' sm_rlze_item_use_key
+        ConVar cvUseKey = FindConVar("sm_rlze_item_use_key");
+        int useKey = (cvUseKey != null) ? cvUseKey.IntValue : 0;
+        Format(line, sizeof(line), "Walk into a glowing orb to grab a map item, %s (or !item) uses it.",
+            (useKey == 1) ? "R" : ((useKey == 2) ? "Mouse3" : "E"));
+        panel.DrawText(line);
     }
 
     panel.DrawText(" ");

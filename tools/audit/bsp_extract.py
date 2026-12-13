@@ -13,7 +13,7 @@ audit_missing.py does not cover: .vvd/.vtx/.phy, sounds, soundscripts, soundscap
 HDR/LDR pairs, extra VMT keys ($envmap, $selfillummask, $bottommaterial ...), shaders, $surfaceprop,
 lighting/cubemap lumps, static prop solidity, map-name-keyed pak files and FastDL .bz2 freshness.
 """
-import argparse, bz2, hashlib, io, json, os, re, struct, sys, zipfile
+import argparse, bz2, hashlib, io, json, lzma, os, re, struct, sys, zipfile
 from pathlib import Path
 
 ap = argparse.ArgumentParser()
@@ -487,7 +487,11 @@ def main():
         out["materials_checked"] = len(visited)
 
         # ---- models
-        ver, sp_names, props = static_props(bsp)
+        try:
+            ver, sp_names, props = static_props(bsp)
+        except (struct.error, IndexError, ValueError, lzma.LZMAError) as e:
+            out["sprp_error"] = f"static prop lump unreadable: {e}"
+            ver, sp_names, props = None, [], []
         out["sprp_version"] = ver
         out["static_prop_count"] = len(props)
         out["static_prop_models"] = len(sp_names)

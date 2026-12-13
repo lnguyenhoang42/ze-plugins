@@ -98,6 +98,12 @@ class NewProfileKeyTests(unittest.TestCase):
         errs, _ = self.check('"homing_targets" { "a" "b" }')
         self.assertTrue(any("comma-separated" in e for e in errs))
 
+    def test_duplicate_item_key(self):
+        item = '"items" { "gun1" { "type" "gun" "pickup_relay" "r" "templated" "0" %s } }'
+        self.assertEqual(self.check(item % ''), ([], []))
+        errs, _ = self.check(item % '"type" "ability"')
+        self.assertTrue(any("duplicate key 'type'" in e for e in errs), errs)
+
 
 if __name__ == "__main__":
     unittest.main()

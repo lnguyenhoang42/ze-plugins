@@ -238,6 +238,22 @@ int FindItemButton(int idx, const char[] name)
     return FindButtonByName(name);
 }
 
+// The pickup relay: a template that renames what it spawns gives it the carrier's "&NNNN" suffix too
+int FindItemRelay(int idx)
+{
+    if (g_sItemSuffix[idx][0] != '\0')
+    {
+        char fixed[BUF_MED];
+        FormatEx(fixed, sizeof(fixed), "%s%s", g_sItemRelay[idx], g_sItemSuffix[idx]);
+        int ent = FindEntByName("logic_relay", fixed);
+        if (ent != -1)
+        {
+            return ent;
+        }
+    }
+    return FindEntByName("logic_relay", g_sItemRelay[idx]);
+}
+
 bool IsCarrierTaken(int ent, int exceptIdx)
 {
     for (int j = 0; j < g_iItemCount; j++)
@@ -608,11 +624,12 @@ void PickupItem(int idx, int client)
     CreateDataTimer(0.3, Timer_CaptureHolderName, pack, TIMER_FLAG_NO_MAPCHANGE);
     pack.WriteCell(idx);
     pack.WriteCell(g_iItemOwner[idx]);
+    pack.WriteString(g_sHolderPrevName[idx]);
 
     // Map-side pickup logic first (tags the holder, plays effects, announces...)
     if (g_sItemRelay[idx][0] != '\0')
     {
-        int relay = FindEntByName("logic_relay", g_sItemRelay[idx]);
+        int relay = FindItemRelay(idx);
         if (relay != -1)
         {
             AcceptEntityInput(relay, "Trigger", client, client);
@@ -662,18 +679,29 @@ public Action Timer_CaptureHolderName(Handle timer, DataPack pack)
     pack.Reset();
     int idx = pack.ReadCell();
     int uid = pack.ReadCell();
-    if (idx < g_iItemCount && g_iItemOwner[idx] == uid)
+    char prevName[BUF_MED];
+    pack.ReadString(prevName, sizeof(prevName));
+
+    int client = GetClientOfUserId(uid);
+    if (idx >= g_iItemCount || client <= 0 || !IsClientInGame(client))
     {
-        int client = GetClientOfUserId(uid);
-        if (client > 0 && IsClientInGame(client))
+        return Plugin_Stop;
+    }
+
+    char name[BUF_MED];
+    GetEntPropString(client, Prop_Data, "m_iName", name, sizeof(name));
+    if (g_iItemOwner[idx] == uid)
+    {
+        if (!StrEqual(name, g_sHolderPrevName[idx]))
         {
-            char name[BUF_MED];
-            GetEntPropString(client, Prop_Data, "m_iName", name, sizeof(name));
-            if (!StrEqual(name, g_sHolderPrevName[idx]))
-            {
-                strcopy(g_sHolderName[idx], sizeof(g_sHolderName[]), name);
-            }
+            strcopy(g_sHolderName[idx], sizeof(g_sHolderName[]), name);
         }
+    }
+    else if (!StrEqual(name, prevName) && GetHeldItem(client) == -1)
+    {
+        // Dropped, died or turned before the map's rename landed: the tag arrived after the drop
+        // already ran, so take it off now or they keep passing the item's name filters all round.
+        SetEntPropString(client, Prop_Data, "m_iName", prevName);
     }
     return Plugin_Stop;
 }

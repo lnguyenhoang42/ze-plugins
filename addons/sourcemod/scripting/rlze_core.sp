@@ -141,6 +141,8 @@ int  g_iZombieMaxHP[MAXPLAYERS + 1];
 bool g_bWasHumanAtOutbreak[MAXPLAYERS + 1];
 int  g_iInfectHits[MAXPLAYERS + 1];      // Zombie Demoman / Spy melee hits this Survivor has taken
 float g_flClassChangeUntil[MAXPLAYERS + 1]; // a fresh Zombie may switch class in place until then (once)
+float g_flTurnStunUntil[MAXPLAYERS + 1];    // the turn / Alpha spawn stun runs until then (a class change keeps it)
+bool  g_bTurnStunAlpha[MAXPLAYERS + 1];
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
@@ -506,6 +508,7 @@ void ResetClientState(int client)
     g_bWasHumanAtOutbreak[client] = false;
     g_iInfectHits[client] = 0;
     g_flClassChangeUntil[client] = 0.0;
+    g_flTurnStunUntil[client] = 0.0;
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -937,6 +940,17 @@ public void Frame_FinishZombieClassChange(DataPack pack)
     ApplyPlayerScale(client);
     int hp = RoundToCeil(float(g_iZombieMaxHP[client]) * frac);
     SetEntityHealth(client, (hp < 1) ? 1 : hp);
+
+    // Switching class must not cut the turn / Alpha spawn stun short: put back whatever is left of it
+    float left = g_flTurnStunUntil[client] - GetGameTime();
+    if (left > 0.1 && !TF2_IsPlayerInCondition(client, TFCond_Dazed))
+    {
+        TF2_StunPlayer(client, left, 1.0, TF_STUNFLAGS_NORMALBONK);
+    }
+    if (left > 0.1 && g_bTurnStunAlpha[client] && !TF2_IsPlayerInCondition(client, TFCond_UberchargedCanteen))
+    {
+        TF2_AddCondition(client, TFCond_UberchargedCanteen, left);
+    }
 }
 
 public void Frame_ApplyTurnStun(DataPack pack)
@@ -953,6 +967,8 @@ public void Frame_ApplyTurnStun(DataPack pack)
     }
 
     TF2_StunPlayer(client, stun, 1.0, TF_STUNFLAGS_NORMALBONK);
+    g_flTurnStunUntil[client] = GetGameTime() + stun;
+    g_bTurnStunAlpha[client] = alpha;
     if (alpha)
     {
         TF2_AddCondition(client, TFCond_UberchargedCanteen, stun);

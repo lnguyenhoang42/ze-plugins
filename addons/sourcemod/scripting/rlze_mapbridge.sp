@@ -81,6 +81,7 @@ ArrayList g_hRestorableCvarNames;
 ArrayList g_hRestorableCvarOldVals;
 ArrayList g_hLockedCvarVals;
 bool      g_bCvarLockBusy;
+bool      g_bProfileLoaded;               // this map has a profile in configs/redline_ze/maps (it went through the porter)
 int       g_iProfileHumanOnlyButtons = -1;
 int       g_iProfileStageAutoWin     = -1;
 int       g_iActiveBossCounterHp     = 0;
@@ -114,7 +115,7 @@ public void OnPluginStart()
     g_cvButtonHitRange      = CreateConVar("sm_rlze_button_hit_range", "108.0", "How close (Hammer units, to the nearest edge of the button) a melee swing or shot must be to press a map button.", _, true, 48.0, true, 200.0);
     g_cvZombieButtons       = CreateConVar("sm_rlze_zombie_buttons", "1", "1 = Zombies can press map buttons by hitting them too (CS:S ZE behaviour), 0 = Survivors only. A map profile's human_only_buttons overrides this.", _, true, 0.0, true, 1.0);
     g_cvHudTimers           = CreateConVar("sm_rlze_hud_timers", "1", "Parse map 'say' countdowns into live HUD timers.", _, true, 0.0, true, 1.0);
-    g_cvAllowPointServerCmd = CreateConVar("sm_rlze_allow_point_servercmd", "1", "Set sv_allow_point_servercommand to 'always' on active ZE maps (ported maps drive HUD timers / messages through it). 0 restores the server's own value.", _, true, 0.0, true, 1.0);
+    g_cvAllowPointServerCmd = CreateConVar("sm_rlze_allow_point_servercmd", "1", "Set sv_allow_point_servercommand to 'always' so ported maps can drive HUD timers / messages. 0 = never (server's own value), 1 = only maps with a profile in configs/redline_ze/maps (ported and reviewed), 2 = every active ZE/ZM map.", _, true, 0.0, true, 2.0);
     g_cvAllowPointServerCmd.AddChangeHook(OnPointServerCmdCvarChanged);
     g_cvFlashlight          = CreateConVar("sm_rlze_flashlight", "1", "Enable F-key (+inspect) and !fl personal dynamic flashlight.", _, true, 0.0, true, 1.0);
     g_cvFlashlightRange     = CreateConVar("sm_rlze_flashlight_range", "950.0", "Maximum reach of the personal flashlight beam in Hammer units.", _, true, 250.0, true, 2000.0);
@@ -135,7 +136,8 @@ public void OnPluginStart()
     HookEvent("player_team", Event_PlayerTeamPre, EventHookMode_Pre);
 
     g_hTimeRegex     = new Regex("\\b(\\d+)\\s*(?:seconds?|secs?|sec|s)\\b", PCRE_CASELESS);
-    g_hStageWinRegex = new Regex("\\b(?:stage|level|act|map)\\s*\\d*\\s*(?:beaten|completed?|cleared|won)\\b", PCRE_CASELESS);
+    // "won't" is not a win ("Map won't be beaten easily"): \b alone would match before the apostrophe
+    g_hStageWinRegex = new Regex("\\b(?:stage|level|act|map)\\s*\\d*\\s*(?:beaten|completed?|cleared|won(?!'t|\\xE2\\x80\\x99t))\\b", PCRE_CASELESS);
     g_hHudTimerSync  = CreateHudSynchronizer();
 
     g_hProfileIgnoreButtons  = new ArrayList(ByteCountToCells(BUF_MED));
@@ -313,6 +315,7 @@ void ResetMapProfileDefaults()
 void LoadCurrentMapProfile()
 {
     ResetMapProfileDefaults();
+    g_bProfileLoaded = false;
 
     char mapName[BUF_MED];
     GetCurrentMap(mapName, sizeof(mapName));
@@ -400,6 +403,7 @@ void LoadCurrentMapProfile()
     }
 
     delete kv;
+    g_bProfileLoaded = true;
     LogMessage("[Redline ZE] Loaded MapProfile for '%s' (%d ConVar overrides).", mapName, g_hProfileCvarNames.Length);
 }
 
@@ -456,9 +460,9 @@ public void OnProfileCvarChanged(ConVar convar, const char[] oldValue, const cha
 
     char locked[BUF_MED];
     g_hLockedCvarVals.GetString(idx, locked, sizeof(locked));
-    // "10" vs "10.000000" is the same value
-    float lockedNum = StringToFloat(locked);
-    if (StrEqual(newValue, locked) || (lockedNum != 0.0 && FloatAbs(StringToFloat(newValue) - lockedNum) < 0.0001))
+    // "10" vs "10.000000" (or "0" vs "0.0") is the same value
+    if (StrEqual(newValue, locked)
+        || (IsNumericText(locked) && IsNumericText(newValue) && FloatAbs(StringToFloat(newValue) - StringToFloat(locked)) < 0.0001))
     {
         return;
     }
@@ -467,6 +471,30 @@ public void OnProfileCvarChanged(ConVar convar, const char[] oldValue, const cha
     convar.SetString(locked);
     g_bCvarLockBusy = false;
     LogMessage("[Redline ZE] MapProfile keeps %s at %s (something tried to set %s).", name, locked, newValue);
+}
+
+// A plain decimal number such as "0", "-1.5" or "10.000000" (not empty, no letters)
+bool IsNumericText(const char[] text)
+{
+    int i = (text[0] == '-' || text[0] == '+') ? 1 : 0;
+    bool digit = false;
+    bool dot = false;
+    for (; text[i] != '\0'; i++)
+    {
+        if (text[i] >= '0' && text[i] <= '9')
+        {
+            digit = true;
+        }
+        else if (text[i] == '.' && !dot)
+        {
+            dot = true;
+        }
+        else
+        {
+            return false;
+        }
+    }
+    return digit;
 }
 
 void RestoreOverriddenConVars()
@@ -574,6 +602,7 @@ public Action Command_ReloadProfile(int client, int args)
 {
     LoadCurrentMapProfile();
     ApplyProfileConVars();
+    ApplyPointServerCmd();
     CreateTimer(0.1, Timer_SetupMapEntities, _, TIMER_FLAG_NO_MAPCHANGE);
     ReplyToCommand(client, "[Redline ZE] Reloaded MapProfile and refreshed map entities.");
     return Plugin_Handled;
@@ -629,12 +658,15 @@ void SnapshotMapTunables()
     }
 }
 
-// Ported CS:S maps drive HUD timers / messages through point_servercommand "say" (21 of the 22
-// bundled maps use it). This lets map entities run server commands: only host maps you trust.
-// Turning the cvar off puts the server's own value back right away.
+// Ported CS:S maps drive HUD timers / messages through point_servercommand "say" (most bundled maps
+// use it). This lets map entities run server commands, so by default (1) only maps with a profile get
+// it: a profile means the map went through the porter, which strips every command outside its
+// allowlist. A ZE map dropped on the server by hand, without a profile, keeps the server's own value
+// unless the cvar is 2. Turning the cvar off puts the server's own value back right away.
 void ApplyPointServerCmd()
 {
-    if (IsRedlineEnabled() && g_cvAllowPointServerCmd.BoolValue)
+    int mode = g_cvAllowPointServerCmd.IntValue;
+    if (IsRedlineEnabled() && (mode == 2 || (mode == 1 && g_bProfileLoaded)))
     {
         RLZE_OverrideConVar(g_hCvarOriginals, "sv_allow_point_servercommand", "always");
     }

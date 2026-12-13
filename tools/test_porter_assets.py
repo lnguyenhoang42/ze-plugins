@@ -150,5 +150,39 @@ class MapNameKeyedPakTests(unittest.TestCase):
         self.assertEqual(report.renamed_map_files, 2)
 
 
+class BspHeaderTests(unittest.TestCase):
+    def _bsp(self, lump0, size_extra=0):
+        import struct
+        import tempfile
+        head = struct.pack("<4si", b"VBSP", 20)
+        lumps = struct.pack("<iii4s", *lump0) + b"\0" * 16 * 63
+        raw = head + lumps + struct.pack("<i", 1) + b"\0" * size_extra
+        d = tempfile.mkdtemp()
+        f = Path(d) / "t.bsp"
+        f.write_bytes(raw)
+        return f
+
+    def test_valid_lump(self):
+        bsp = porter.BSPFile(self._bsp((1036, 4, 0, b"\0\0\0\0"), size_extra=4))
+        self.assertEqual(len(bsp.lumps[0].data), 4)
+
+    def test_lump_past_end_is_a_clean_error(self):
+        with self.assertRaisesRegex(ValueError, "past the end"):
+            porter.BSPFile(self._bsp((1036, 400, 0, b"\0\0\0\0"), size_extra=4))
+
+    def test_truncated_header(self):
+        import tempfile
+        f = Path(tempfile.mkdtemp()) / "t.bsp"
+        f.write_bytes(b"VBSP\x14\0\0\0")
+        with self.assertRaisesRegex(ValueError, "shorter than the header"):
+            porter.BSPFile(f)
+
+    def test_mdl_negative_texture_index(self):
+        import struct
+        mdl = bytearray(b"IDST" + b"\0" * 300)
+        struct.pack_into("<iiii", mdl, 204, 1, -50, 0, 0)
+        self.assertEqual(porter.parse_mdl_materials(bytes(mdl)), [])
+
+
 if __name__ == "__main__":
     unittest.main()

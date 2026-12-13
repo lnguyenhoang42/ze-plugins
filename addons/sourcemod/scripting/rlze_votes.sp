@@ -69,6 +69,7 @@ char g_sVoteTargetAuth[BUF_MED];
 StringMap g_hMapMuted;
 StringMap g_hMapGagged;
 StringMap g_hKickedUntil;
+StringMap g_hNextVoteAt;    // SteamID -> unix time the player may start a vote again (survives retry)
 
 bool g_bBaseComm;
 
@@ -94,6 +95,7 @@ public void OnPluginStart()
     g_hMapMuted    = new StringMap();
     g_hMapGagged   = new StringMap();
     g_hKickedUntil = new StringMap();
+    g_hNextVoteAt  = new StringMap();
 
     for (int t = 0; t < VOTE_TYPES; t++)
     {
@@ -197,6 +199,7 @@ public void OnMaxNominationsChanged(ConVar convar, const char[] oldValue, const 
 public void OnPluginEnd()
 {
     RLZE_RestoreConVars(g_hCvarOriginals);
+    LiftVotePunishments();
 }
 
 public Action Command_NomList(int client, int args)
@@ -249,6 +252,43 @@ public void OnMapStart()
     g_iVoteType = -1;
 }
 
+// Vote mutes / gags last one map: take them off before the records that identify them are cleared
+public void OnMapEnd()
+{
+    LiftVotePunishments();
+}
+
+// Only lifts what a vote put on (players in g_hMapMuted / g_hMapGagged), then forgets them
+void LiftVotePunishments()
+{
+    char auth[BUF_MED];
+    bool dummy;
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (!IsClientInGame(i) || IsFakeClient(i) || !GetClientAuthId(i, AuthId_Steam2, auth, sizeof(auth)))
+        {
+            continue;
+        }
+        if (g_hMapMuted.GetValue(auth, dummy))
+        {
+            if (g_bBaseComm)
+            {
+                BaseComm_SetClientMute(i, false);
+            }
+            else
+            {
+                SetClientListeningFlags(i, VOICE_NORMAL);
+            }
+        }
+        if (g_hMapGagged.GetValue(auth, dummy) && g_bBaseComm)
+        {
+            BaseComm_SetClientGag(i, false); // without basecomm the gag is only our own chat filter
+        }
+    }
+    g_hMapMuted.Clear();
+    g_hMapGagged.Clear();
+}
+
 public void OnClientPutInServer(int client)
 {
     g_flNextVote[client] = 0.0;
@@ -267,6 +307,21 @@ public void OnClientPostAdminCheck(int client)
     if (!GetClientAuthId(client, AuthId_Steam2, auth, sizeof(auth)))
     {
         return;
+    }
+
+    // A retry must not reset the vote cooldown
+    int nextVote;
+    if (g_hNextVoteAt.GetValue(auth, nextVote))
+    {
+        int wait = nextVote - GetTime();
+        if (wait > 0)
+        {
+            g_flNextVote[client] = GetGameTime() + float(wait);
+        }
+        else
+        {
+            g_hNextVoteAt.Remove(auth);
+        }
     }
 
     int until;
@@ -503,6 +558,11 @@ void TryStartVote(int client, int target, int type)
     }
 
     g_flNextVote[client] = now + g_cvCooldown.FloatValue;
+    char callerAuth[BUF_MED];
+    if (GetClientAuthId(client, AuthId_Steam2, callerAuth, sizeof(callerAuth)))
+    {
+        g_hNextVoteAt.SetValue(callerAuth, GetTime() + RoundToCeil(g_cvCooldown.FloatValue));
+    }
     g_iVoteType          = type;
     g_iVoteTargetUserId  = GetClientUserId(target);
     g_iVoteCallerUserId  = GetClientUserId(client);

@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Validate map profiles
         run: python3 tools/validate_profiles.py
@@ -25,13 +25,16 @@ jobs:
       - name: Porter unit tests
         run: python3 -m unittest discover -s tools -p 'test_*.py'
 
-      # Pinned on purpose: fail instead of silently building a release with a different compiler
+      # Pinned on purpose (file name and SHA-256): fail instead of silently building a release with a
+      # different compiler. Actions are pinned to commit SHAs for the same reason; the comment names the tag.
       - name: Download Pinned SourceMod 1.12 Compiler
         env:
           SM_PINNED_TARBALL: "sourcemod-1.12.0-git7264-linux.tar.gz"
+          SM_PINNED_SHA256: "9dcc70fe9aabed71ec75821d40ebab4bb1b81f1dc8df49e82d1e5f53c051e5a7"
         run: |
           mkdir -p sm_compiler
           curl -fsSL "https://sm.alliedmods.net/smdrop/1.12/${SM_PINNED_TARBALL}" -o sm.tar.gz
+          echo "${SM_PINNED_SHA256}  sm.tar.gz" | sha256sum -c -
           tar -xzf sm.tar.gz -C sm_compiler
           chmod +x sm_compiler/addons/sourcemod/scripting/spcomp64
 
@@ -51,7 +54,7 @@ jobs:
           (cd package && zip -r ../redline-ze-plugins.zip addons/sourcemod/plugins addons/sourcemod/configs/redline_ze)
 
       - name: Upload compiled plugin package
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: redline-ze-plugins
           path: redline-ze-plugins.zip
@@ -66,12 +69,12 @@ jobs:
       contents: write
     steps:
       - name: Download compiled plugin package
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: redline-ze-plugins
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           files: redline-ze-plugins.zip
           generate_release_notes: true

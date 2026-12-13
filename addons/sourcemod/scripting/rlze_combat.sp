@@ -216,12 +216,13 @@ public void OnPluginEnd()
     // Don't leave the Scout speed / air control attributes on players after unload
     for (int i = 1; i <= MaxClients; i++)
     {
-        if (IsClientInGame(i) && FloatAbs(g_flScoutSpeedAttr[i] - 1.0) >= 0.001 && g_flScoutSpeedAttr[i] > 0.0)
+        // 0.0 means "not checked since spawn": the attribute may still be on, so remove it too
+        if (IsClientInGame(i) && FloatAbs(g_flScoutSpeedAttr[i] - 1.0) >= 0.001)
         {
             SetPlayerSpeedAttribute(i, 1.0);
             g_flScoutSpeedAttr[i] = 1.0;
         }
-        if (IsClientInGame(i) && FloatAbs(g_flAirControlAttr[i] - 1.0) >= 0.001 && g_flAirControlAttr[i] > 0.0)
+        if (IsClientInGame(i) && FloatAbs(g_flAirControlAttr[i] - 1.0) >= 0.001)
         {
             SetPlayerAttribute(i, "mod_air_control_blast_jump", 1.0);
             g_flAirControlAttr[i] = 1.0;
@@ -1581,7 +1582,7 @@ public Action OnClientTakeDamageAlive(int victim, int &attacker, int &inflictor,
     return Plugin_Continue;
 }
 
-public void OnClientTakeDamagePost(int victim,int attacker, int inflictor, float damage, int damagetype, int weapon, const float damageForce[VEC3_LEN], const float damagePosition[VEC3_LEN], int damagecustom)
+public void OnClientTakeDamagePost(int victim, int attacker, int inflictor, float damage, int damagetype, int weapon, const float damageForce[VEC3_LEN], const float damagePosition[VEC3_LEN], int damagecustom)
 {
     if (!IsRedlineEnabled() || !IsPlayerAlive(victim))
     {
