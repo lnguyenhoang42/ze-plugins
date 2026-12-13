@@ -46,6 +46,7 @@ ConVar g_cvInfectHitsDemo;
 ConVar g_cvInfectHitsSpy;
 ConVar g_cvClassChangeAlpha;
 ConVar g_cvClassChangeZombie;
+ConVar g_cvMinPlayers;
 
 bool g_bLastHumanDone;
 
@@ -64,6 +65,12 @@ bool   g_bAwaitingRoundEnd;
 // Stage beaten (rlze_mapbridge saw the map's stage-clear message): nobody respawns this round
 #define STAGE_CLEAR_END_DELAY 12.0
 bool   g_bRespawnBlocked;
+
+// Free-roam: fewer than 2 players at the outbreak. Nobody is infected and the round doesn't end on
+// "no Zombie / no Survivor"; once sm_rlze_min_players are on a team, the round restarts for a normal outbreak.
+#define SOLO_RESTART_DELAY  5
+bool   g_bSoloRound;
+bool   g_bSoloRestarting;
 TFTeam g_tPendingWinTeam;
 
 // Outbreak countdown timer (kept so a round restart during setup can't start a second one)
@@ -205,6 +212,8 @@ public void OnPluginStart()
 
     g_cvClassChangeAlpha  = CreateConVar("sm_rlze_class_change_alpha", "20", "Seconds after spawning in which an Alpha Zombie can change class on the spot, once (0 = off).", _, true, 0.0, true, 60.0);
     g_cvClassChangeZombie = CreateConVar("sm_rlze_class_change_zombie", "5", "Seconds after spawning or turning in which a regular Zombie can change class on the spot, once (0 = off).", _, true, 0.0, true, 60.0);
+
+    g_cvMinPlayers        = CreateConVar("sm_rlze_min_players", "2", "Players needed on a team at the outbreak for a real round. With fewer, the round is free-roam (no infection, no win) until enough join, then it restarts.", _, true, 2.0, true, 16.0);
 
     AutoExecConfig(true, "redline_ze_core");
     UpdateMapEligibility();
@@ -531,6 +540,8 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
     g_bFirstInfectionDone = false;
     g_bAwaitingRoundEnd = false;
     g_bRespawnBlocked = false;
+    g_bSoloRound = false;
+    g_bSoloRestarting = false;
     g_bLastHumanDone = false;
     g_iSetupCountdown = g_cvSetupTime.IntValue;
     g_iWorldKillBurst = 0;
@@ -649,10 +660,12 @@ void TriggerFirstInfection()
         }
     }
 
-    if (totalCount < 2)
+    if (totalCount < g_cvMinPlayers.IntValue)
     {
-        PrintToChatAll("%s Solo test mode (need 2+ players for auto-infect). Use \x07FFD700!rlze_infect @me \x07EBEBEBto test Zombie side!", RLZE_CHAT_TAG);
+        g_bSoloRound = true;
         g_bFirstInfectionDone = true;
+        PrintToChatAll("%s \x0766CCFFWaiting for players: \x07EBEBEBfree-roam until %d players are on (no infection, the round won't end). Admins can test the Zombie side with \x07FFD700!infect @me\x07EBEBEB.", RLZE_CHAT_TAG, g_cvMinPlayers.IntValue);
+        LogMessage("Outbreak with %d player(s): free-roam until a 2nd player joins.", totalCount);
         InfectNonSurvivorsAtOutbreak();
         return;
     }
@@ -1631,6 +1644,12 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
     bool adminSlain = g_bAdminSlain[victim];
     g_bAdminSlain[victim] = false;
 
+    // Free-roam: a dead Survivor stays a Survivor (the respawn wave brings them back on BLU)
+    if (g_bSoloRound && !g_bIsZombie[victim])
+    {
+        return;
+    }
+
     if (!g_bFirstInfectionDone)
     {
         CreateTimer(0.15, Timer_RespawnDuringSetup, userid, TIMER_FLAG_NO_MAPCHANGE);
@@ -1958,6 +1977,19 @@ public void Frame_CheckWinConditions(int skipClient)
     // Nobody left playing at all: let the map run on, the next player's join restarts things
     if (players == 0)
     {
+        return;
+    }
+
+    // Free-roam round: no team wins; a 2nd player on a team restarts it for a real outbreak
+    if (g_bSoloRound)
+    {
+        if (players >= g_cvMinPlayers.IntValue && !g_bSoloRestarting)
+        {
+            g_bSoloRestarting = true;
+            PrintToChatAll("%s \x0766CCFFEnough players are here! \x07EBEBEBThe round restarts in %d seconds.", RLZE_CHAT_TAG, SOLO_RESTART_DELAY);
+            LogMessage("Free-roam round: %d players now, restarting the round.", players);
+            ServerCommand("mp_restartgame %d", SOLO_RESTART_DELAY);
+        }
         return;
     }
 

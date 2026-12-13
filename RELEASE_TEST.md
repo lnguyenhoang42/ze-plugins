@@ -96,6 +96,12 @@ Release: `v_____`  Tester: `_____`  Date: `_____`
 - [ ] With `feedback.cfg` renamed and `sm_rlze_feedback_test` run: it says no webhook is set, and `!bug` still
       saves to the log. Rename it back.
 
+## 8a. Waiting for players (alone on the server)
+
+- [ ] Alone: at the outbreak chat says "Waiting for players"; the round does **not** end; dying brings you back as a Survivor.
+- [ ] `!infect @me` turns you into a Zombie; the round still doesn't end.
+- [ ] A 2nd player (or `tf_bot_add 1`) joins a team: "Enough players are here!", the round restarts in 5 s and the outbreak picks an Alpha.
+
 ## 8b. Admin tools (`rlze_admin`, as an admin; bots are fine)
 
 - [ ] `!rlzeadmin` opens the menu; `!admin` has a **Redline ZE** category that opens it too, and Back returns to `!admin`.

@@ -146,6 +146,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 ### `redline_ze_core.cfg`
 | ConVar | Default | Description |
 |---|---:|---|
+| `sm_rlze_min_players` | `2` | Players needed at the outbreak for a real round. With fewer, the round is free-roam ("waiting for players": no infection, no win); once enough are on a team it restarts after 5 s. Admins can still test the Zombie side alone with `!infect @me`. |
 | `sm_rlze_player_scale` | `0.72` | Player model/collision hull scale, the same on every map. Applied on spawn; anyone a map makes bigger is shrunk back. |
 | `sm_rlze_backstab_damage` | `600` | Damage a Survivor backstab deals to a Zombie (`0` = stock instant kill). The Spy-cicle instead deals `350` and freezes. |
 | `sm_rlze_taunt_instakill` | `1` | Zombie taunt kills infect Survivors instantly; Survivor taunts on Zombies keep normal damage (Kamikaze excluded). |
