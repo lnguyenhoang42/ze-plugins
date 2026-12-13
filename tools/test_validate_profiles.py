@@ -89,6 +89,10 @@ class NewProfileKeyTests(unittest.TestCase):
             errs, _ = self.check(f'"hurt_scale" "{bad}"')
             self.assertTrue(any("number above 0" in e for e in errs), bad)
 
+    def test_player_scale_not_per_map(self):
+        errs, _ = self.check('"convars" { "sm_rlze_player_scale" "0.70" }')
+        self.assertTrue(any("same on every map" in e for e in errs))
+
     def test_homing_targets(self):
         self.assertEqual(self.check('"homing_targets" "babyboss_hp, babyboss_hp2"'), ([], []))
         errs, _ = self.check('"homing_targets" { "a" "b" }')

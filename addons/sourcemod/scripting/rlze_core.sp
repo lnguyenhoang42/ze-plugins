@@ -171,7 +171,7 @@ public void OnPluginStart()
     g_cvAlphaLives       = CreateConVar("sm_rlze_alpha_lives", "4", "Max lives per round for Alpha Zombies (0 = infinite).", _, true, 0.0, true, 20.0);
     g_cvZombieLives      = CreateConVar("sm_rlze_zombie_lives", "3", "Max lives per round for Regular Zombies (0 = infinite).", _, true, 0.0, true, 20.0);
     g_cvDefaultRoundTime = CreateConVar("sm_rlze_default_roundtime", "900", "Fallback round time in seconds if map omits roundtime_new.", _, true, 60.0, true, 7200.0);
-    g_cvPlayerScale       = CreateConVar("sm_rlze_player_scale", "0.78", "Uniform player model and collision-hull scale.", _, true, 0.5, true, 1.0);
+    g_cvPlayerScale       = CreateConVar("sm_rlze_player_scale", "0.72", "Uniform player model and collision-hull scale (same on every map).", _, true, 0.5, true, 1.0);
     g_cvBackstabDamage    = CreateConVar("sm_rlze_backstab_damage", "600", "Damage a Survivor Spy backstab deals to a Zombie (0 = stock instant kill).", _, true, 0.0, true, 50000.0);
     g_cvTauntInstakill    = CreateConVar("sm_rlze_taunt_instakill", "1", "Zombie taunt kills infect Survivors instantly (Survivor taunts on Zombies keep normal damage; Kamikaze excluded).", _, true, 0.0, true, 1.0);
     g_cvWorldWipeWin      = CreateConVar("sm_rlze_world_wipe_win", "1", "Survivors win when every Zombie is dead at once after a map hazard kill (e.g. the finale nuke).", _, true, 0.0, true, 1.0);
@@ -293,6 +293,7 @@ public void OnMapStart()
     PrecacheSound(SND_LAST_HUMAN, true);
 
     CreateTimer(1.0, Timer_WinConditionWatchdog, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+    CreateTimer(0.25, Timer_PlayerScaleClamp, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnConfigsExecuted()
@@ -1559,6 +1560,28 @@ void ApplyPlayerScale(int client)
     g_cvPlayerScale.GetString(scaleStr, sizeof(scaleStr));
     SetVariantString(scaleStr);
     AcceptEntityInput(client, "SetModelScale");
+}
+
+// Ported BSPs still carry spawn triggers that SetModelScale players to the porter's old 0.75. Shrink
+// anyone the map made bigger than sm_rlze_player_scale back down. Never grows a player (a bigger hull
+// mid-play could get them stuck), so a map that shrinks players further keeps its smaller size.
+public Action Timer_PlayerScaleClamp(Handle timer)
+{
+    if (!IsModEnabled())
+    {
+        return Plugin_Continue;
+    }
+
+    float target = g_cvPlayerScale.FloatValue;
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (IsClientInGame(i) && IsPlayerAlive(i)
+            && GetEntPropFloat(i, Prop_Send, "m_flModelScale") > target + 0.001)
+        {
+            ApplyPlayerScale(i);
+        }
+    }
+    return Plugin_Continue;
 }
 
 public void Frame_ApplyPlayerScale(int userid)

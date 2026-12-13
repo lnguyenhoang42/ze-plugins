@@ -17,6 +17,10 @@ SCRIPTING = REPO / "addons/sourcemod/scripting"
 CSV_KEYS = {"ignore_buttons", "boss_counters", "boss_breakables", "homing_targets"}
 INT_KEYS = {"stage_autowin": {-1, 0, 1}, "human_only_buttons": {-1, 0, 1}}
 BLOCK_KEYS = {"convars", "items"}
+# Mechanics that must be identical on every map: a profile may not override them
+GLOBAL_ONLY_CVARS = {
+    "sm_rlze_player_scale": "set it in cfg/sourcemod/redline_ze_core.cfg",
+}
 CLASS_LIST_KEYS = {"extra_button_classes"}  # comma-separated entity classnames (not targetnames)
 DEFAULT_BUTTON_CLASSES = {"func_button", "func_rot_button"}
 FLOAT_KEYS = {"hurt_scale"}                 # must be a number above 0
@@ -176,6 +180,8 @@ def check(path: Path, known_cvars: dict, bsp_names: set[str] | None):
             for cname, cval, cline in val:
                 if not isinstance(cval, str):
                     E(cline, f"convar '{cname}' must have a string value")
+                elif cname in GLOBAL_ONLY_CVARS:
+                    E(cline, f"convar '{cname}' is the same on every map and can't be set per map ({GLOBAL_ONLY_CVARS[cname]})")
                 elif cname not in known_cvars and cname not in ENGINE_CVARS:
                     E(cline, f"unknown convar '{cname}' (typo? not created by any rlze_*.sp and not on the engine allowlist)")
                 elif cname in known_cvars:

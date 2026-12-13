@@ -113,7 +113,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 ### `redline_ze_core.cfg`
 | ConVar | Default | Description |
 |---|---:|---|
-| `sm_rlze_player_scale` | `0.78` | Uniform player model/collision hull scale, applied on spawn. |
+| `sm_rlze_player_scale` | `0.72` | Player model/collision hull scale, the same on every map. Applied on spawn; anyone a map makes bigger is shrunk back. |
 | `sm_rlze_backstab_damage` | `600` | Damage a Survivor backstab deals to a Zombie (`0` = stock instant kill). The Spy-cicle instead deals `350` and freezes. |
 | `sm_rlze_taunt_instakill` | `1` | Zombie taunt kills infect Survivors instantly; Survivor taunts on Zombies keep normal damage (Kamikaze excluded). |
 | `sm_rlze_world_wipe_win` | `1` | Survivors win if a map hazard (e.g. a finale nuke) wipes every Zombie at once. |

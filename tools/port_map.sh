@@ -18,7 +18,7 @@ if [ "$#" -lt 1 ]; then
     echo "  bash tools/port_map.sh <path/to/ze_map.bsp>    # Ports an existing local .bsp"
     echo ""
     echo "Optional flags after map name:"
-    echo "  --scale 0.75       Player hull/model scale (default: 0.75, 0 to disable)"
+    echo "  --scale 0.72       Player hull/model scale (default: 0.72, 0 to disable)"
     echo "  --no-fall-dmg      Disable fall damage map-wide"
     echo "  --mapcycle         Also add the map to mapcycle.txt / nominations (off by default: the rotation is curated)"
     echo "  --force-mapcycle   Like --mapcycle, even if Tier 2 Materia items were detected"
