@@ -34,9 +34,17 @@ When in doubt, prefer the existing code's patterns over new inventions.
   directory through its `.agents/skills` compatibility source; any other agent can simply read the file.
 - `.claude/skills/<id>/SKILL.md` — Claude Code discovery stubs with the same frontmatter; the body points at
   the canonical copy so the two cannot drift.
-- Current: `parallel-audit-sweep` — read-only fan-out over map profiles / plugins, merged and verified in one
-  serial pass. It is capability-adaptive, so it also works without subagents (serially).
 - If your harness has no skill discovery, open the `SKILL.md` directly: each one is self-contained.
+
+The skills, each self-contained:
+
+| ID | Use it for |
+|---|---|
+| `parallel-audit-sweep` | read-only fan-out over map profiles / plugins / tools, merged and verified in one serial pass (works without subagents, serially) |
+| `release-cut` | version bump, CHANGELOG, README badge and What's New, `check_versions.py`, tagging |
+| `port-map` | porter pipeline, profile review, profile + BSP validation, entity patches, FastDL, mapcycle |
+| `deploy-vps` | upload, server compile, verify — with the destructive-action boundaries stated up front |
+| `playtest-triage` | playtest notes and `!bug` / `!suggest` cards → deduped GitHub issues in the template shape |
 
 ## Architecture rules
 
