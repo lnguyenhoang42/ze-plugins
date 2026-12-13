@@ -13,7 +13,7 @@ Built natively for **MetaMod:Source 1.12+** and **SourceMod 1.12+ (`spcomp64`)**
 
 ## 📦 Modular Plugin Architecture
 
-Redline ZE is split into seven independent plugins communicating through a lightweight optional-native API (`addons/sourcemod/scripting/include/redline_ze.inc`), allowing load-order independence and clean hot-reloading:
+Redline ZE is split into eight independent plugins communicating through a lightweight optional-native API (`addons/sourcemod/scripting/include/redline_ze.inc`), allowing load-order independence and clean hot-reloading:
 
 | Plugin | File | Core Responsibilities |
 |---|---|---|
@@ -22,6 +22,7 @@ Redline ZE is split into seven independent plugins communicating through a light
 | **Map Items** | `rlze_items.smx` | Pickup / use / drop of ported CS:S map items (carrier prop + pickup relay, middle-click or `!item` to use, `!drop` to drop), glowing orbs and a left-side item HUD. |
 | **Player Votes** | `rlze_votes.smx` | Player-started `!voteslay`, `!votemute` (voice), `!votegag` (chat) and `!votekick` with a pass ratio, a minimum Yes count, cooldowns, admin immunity and a temporary rejoin block after a kick. |
 | **Player Feedback** (unreleased, on `main` since v1.3.9) | `rlze_feedback.smx` | `!suggest` and `!bug`: player feedback tagged with SteamID, map, round, team, class and (for bugs) position, posted to a Discord channel and saved to a server log. Needs the [REST in Pawn](https://github.com/ErikMinekus/sm-ripext) extension for Discord. |
+| **Admin Tools** (unreleased, on `main` since v1.3.9) | `rlze_admin.smx` | ZE admin commands and the `!rlzeadmin` menu: kill all / Zombies / Survivors, restart or end the round, round timer, respawn, infect / make Survivor, bring / goto, announcements. Logged and immunity-aware (see [Admin Commands](#-admin-commands)). |
 | **Combat & Physics** | `rlze_combat.smx` | Adds stronger knockback and oncoming-momentum arrest, syringe pin-stalls, faster ladder climbing/strafe, Sniper melee wall-climb, Human Pyro airblast cooldown, fall-damage reduction, Atomizer limits, and infinite ammo. |
 | **Class Kits & Leader** | `rlze_classes.smx` | Adds Jumper/Jetpack bans, faster Spy cloak drain and Cloak-and-Dagger blocking, builder-only Human Engineer teleporters, existing Engineer/Spy kits, Zombie ESP, and an **8-second Tactical Leader beacon cooldown**. |
 
@@ -73,13 +74,44 @@ Older release notes: see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
+## 🛡️ Admin Commands
+
+`rlze_admin.smx`. RED = **Zombies**, BLU = **Survivors**; team commands take either name. Every command is logged
+(`LogAction`), shown to players by `sm_show_activity`, and respects admin immunity. `!rlzeadmin` (or the
+**Redline ZE** category in `!admin`) has all of it in a menu, with a Yes/No check before round-wide actions.
+Change any flag in `admin_overrides.cfg` by command name.
+
+| Command | Flag | What it does |
+|---|---|---|
+| `!killall` | `f` slay | Kill every living player |
+| `!killzombies` / `!killred` | `f` slay | Kill every living Zombie. Costs no Zombie life and never counts as a map wipe |
+| `!killhumans` / `!killsurvivors` / `!killblu` | `f` slay | Kill every living Survivor (after the outbreak they turn into Zombies, as on any death) |
+| `!zslay <target>` | `f` slay | Slay like `!slay`, but a Zombie loses no life |
+| `!restartround [sec]` / `!rr` | `g` changemap | Restart the round with no winner (default 3 s) |
+| `!forcewin <zombies\|survivors>` | `g` changemap | End the round now with that team's win (normal win screen and map reset) |
+| `!roundtime <sec\|Nm>` | `g` changemap | Set the time left this round (`!roundtime 5m`) |
+| `!addtime <sec\|Nm>` | `g` changemap | Add time, or remove it with a minus (`!addtime 2m`, `!addtime -60`) |
+| `!respawn <target>` / `!zspawn` | `f` slay | Respawn dead players: Survivor during setup, Zombie after the outbreak; an out-of-lives Zombie gets one more life |
+| `!infect <target> [1]` | `f` slay | Turn Survivors into Zombies (after the outbreak; `1` = Alpha). They go to the Zombie spawn |
+| `!human <target>` / `!makehuman` | `f` slay | Turn Zombies back into Survivors in place, with a fresh Survivor loadout |
+| `!bring <target>` / `!goto <player>` | `f` slay | Teleport players to you / yourself to a player |
+| `!announce <text>` / `!ann` | `j` chat | Announcement in chat and in the middle of everyone's screen |
+| `!rlzeadmin` / `!zeadmin` | `b` generic | Open the admin menu (each entry still needs its own command's flag) |
+
+Extra target selectors for every admin command (stock ones too, like `sm_freeze`): `@zombies` (RED) and
+`@survivors` (BLU). SourceMod's own `@red`, `@blue`, `@alive`, `@dead`, `@me`, `@aim` also work. (`@humans` is
+SourceMod's built-in "real players, not bots", not the Survivors.) Stock tools such as `!slay`, `!freeze`,
+`!map`, `!say` / `!csay` and `sm_rlze_reloadprofile` keep working alongside.
+
+---
+
 ## ⚙️ Installation
 
 ### Option A: Precompiled Release Zip (Recommended)
 1. Ensure your 64-bit TF2 dedicated server (`srcds_win64` / `srcds_linux64`) has **[MetaMod:Source 1.12+](https://www.sourcemm.net/downloads.php?branch=master)** and **[SourceMod 1.12+](https://www.sourcemod.net/downloads.php?branch=master)** installed.
 2. Download **`redline-ze-plugins.zip`** from the latest [**GitHub Release**](https://github.com/redline-ze/ze-plugins/releases) (or the latest green **Actions** workflow artifact).
 3. Extract the archive directly into your server's `tf/` directory so `.smx` files land in `tf/addons/sourcemod/plugins/` and map profiles land in `tf/addons/sourcemod/configs/redline_ze/maps/`.
-4. Launch or restart your server on any `ze_*` map (e.g., `ze_metro_world_v1_2_tf2`), and verify all seven modules are active:
+4. Launch or restart your server on any `ze_*` map (e.g., `ze_metro_world_v1_2_tf2`), and verify all eight modules are active:
    ```text
    sm plugins list
    ```
@@ -102,6 +134,7 @@ cd C:\tf2server\tf\addons\sourcemod\scripting
 .\spcomp64.exe rlze_items.sp     -o ..\plugins\rlze_items.smx     -E
 .\spcomp64.exe rlze_votes.sp     -o ..\plugins\rlze_votes.smx     -E
 .\spcomp64.exe rlze_feedback.sp  -o ..\plugins\rlze_feedback.smx  -E
+.\spcomp64.exe rlze_admin.sp     -o ..\plugins\rlze_admin.smx     -E
 ```
 
 ---
@@ -303,6 +336,7 @@ redline-ze/
 │   ├── rlze_classes.sp                        # Engi/Spy ZE kits, Zombie ESP & !vl Tactical Leader
 │   ├── rlze_items.sp                          # Ported CS:S map items: pickup (walk into it), use (E / !item), drop (L / !drop)
 │   ├── rlze_votes.sp                          # Player votes: !voteslay, !votemute, !votegag, !votekick
+│   ├── rlze_admin.sp                          # Admin tools: kill teams, restart/end round, timer, respawn, infect, teleports, !rlzeadmin
 │   └── rlze_feedback.sp                       # !suggest / !bug → Discord webhook + server log
 ├── tools/
 │   ├── css2tf2_porter.py                      # CS:S → TF2 BSP porter (entities, assets, map profile)

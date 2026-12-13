@@ -68,6 +68,45 @@ native void RLZE_InfectClient(int client, int attacker = 0, bool alpha = false);
 native void RLZE_BlockRespawnsStageCleared();
 
 /**
+ * Returns true once the outbreak (first infection) of the current round has happened.
+ */
+native bool RLZE_HasOutbreakStarted();
+
+/**
+ * Ends the running round with a win for `team` (2 = RED Zombies, 3 = BLU Survivors, as TFTeam), through
+ * the same path and round-end watchdog as a normal win. Returns false when no round is running.
+ */
+native bool RLZE_ForceRoundWin(int team, const char[] reason);
+
+/**
+ * Admin slay: kills a living player without using up a Zombie life and without the death counting as
+ * a map kill (the finale-nuke wipe rule). Returns true if the player died.
+ */
+native bool RLZE_AdminSlay(int client);
+
+/**
+ * Respawns a dead player by the round's rules: a Survivor during setup, a Zombie after the outbreak (an
+ * out-of-lives Zombie gets one more life). Players who chose spectator are left alone. Returns success.
+ */
+native bool RLZE_RespawnPlayer(int client);
+
+/**
+ * Turns a Zombie (alive, dead or out of lives) back into a Survivor with a fresh Survivor loadout. A
+ * living player keeps their position. Returns success.
+ */
+native bool RLZE_MakeHuman(int client);
+
+/**
+ * Seconds left on the round timer, or -1 when there is no running Redline round timer.
+ */
+native int RLZE_GetRoundTimeLeft();
+
+/**
+ * Sets the seconds left on the round timer for this round only (minimum 10). Returns success.
+ */
+native bool RLZE_SetRoundTimeLeft(int seconds);
+
+/**
  * Fired right after the initial Alpha Zombie wave is selected.
  */
 forward void RLZE_OnFirstInfection();
@@ -156,5 +195,12 @@ public void __pl_redline_ze_SetNTVOptional()
     MarkNativeAsOptional("RLZE_SetRoundTime");
     MarkNativeAsOptional("RLZE_InfectClient");
     MarkNativeAsOptional("RLZE_BlockRespawnsStageCleared");
+    MarkNativeAsOptional("RLZE_HasOutbreakStarted");
+    MarkNativeAsOptional("RLZE_ForceRoundWin");
+    MarkNativeAsOptional("RLZE_AdminSlay");
+    MarkNativeAsOptional("RLZE_RespawnPlayer");
+    MarkNativeAsOptional("RLZE_MakeHuman");
+    MarkNativeAsOptional("RLZE_GetRoundTimeLeft");
+    MarkNativeAsOptional("RLZE_SetRoundTimeLeft");
 }
 #endif

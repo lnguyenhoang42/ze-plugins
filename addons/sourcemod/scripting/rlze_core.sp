@@ -143,6 +143,7 @@ int  g_iInfectHits[MAXPLAYERS + 1];      // Zombie Demoman / Spy melee hits this
 float g_flClassChangeUntil[MAXPLAYERS + 1]; // a fresh Zombie may switch class in place until then (once)
 float g_flTurnStunUntil[MAXPLAYERS + 1];    // the turn / Alpha spawn stun runs until then (a class change keeps it)
 bool  g_bTurnStunAlpha[MAXPLAYERS + 1];
+bool  g_bAdminSlain[MAXPLAYERS + 1];        // the next death is an admin slay: no life used, not a map kill
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
@@ -154,6 +155,13 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
     CreateNative("RLZE_SetRoundTime", Native_SetRoundTime);
     CreateNative("RLZE_InfectClient", Native_InfectClient);
     CreateNative("RLZE_BlockRespawnsStageCleared", Native_BlockRespawnsStageCleared);
+    CreateNative("RLZE_HasOutbreakStarted", Native_HasOutbreakStarted);
+    CreateNative("RLZE_ForceRoundWin", Native_ForceRoundWin);
+    CreateNative("RLZE_AdminSlay", Native_AdminSlay);
+    CreateNative("RLZE_RespawnPlayer", Native_RespawnPlayer);
+    CreateNative("RLZE_MakeHuman", Native_MakeHuman);
+    CreateNative("RLZE_GetRoundTimeLeft", Native_GetRoundTimeLeft);
+    CreateNative("RLZE_SetRoundTimeLeft", Native_SetRoundTimeLeft);
 
     g_fwdFirstInfection = new GlobalForward("RLZE_OnFirstInfection", ET_Ignore);
     g_fwdPlayerInfected = new GlobalForward("RLZE_OnPlayerInfected", ET_Ignore, Param_Cell, Param_Cell, Param_Cell);
@@ -509,6 +517,7 @@ void ResetClientState(int client)
     g_iInfectHits[client] = 0;
     g_flClassChangeUntil[client] = 0.0;
     g_flTurnStunUntil[client] = 0.0;
+    g_bAdminSlain[client] = false;
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -1619,6 +1628,9 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
         return;
     }
 
+    bool adminSlain = g_bAdminSlain[victim];
+    g_bAdminSlain[victim] = false;
+
     if (!g_bFirstInfectionDone)
     {
         CreateTimer(0.15, Timer_RespawnDuringSetup, userid, TIMER_FLAG_NO_MAPCHANGE);
@@ -1648,6 +1660,11 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
         ChangeClientTeam(victim, view_as<int>(TFTeam_Red));
         FireInfectedForward(victim, 0, false);
         PrintToChat(victim, "%s You fell and joined the \x07FF4040Redline Horde\x07EBEBEB!", RLZE_CHAT_TAG);
+    }
+    else if (adminSlain)
+    {
+        // An admin slay (unstick, reset a fight...) costs no Zombie life and is never a map wipe
+        PrintToChat(victim, "%s An admin slew you: \x0766CCFFno Zombie life used\x07EBEBEB.", RLZE_CHAT_TAG);
     }
     else
     {
@@ -2266,4 +2283,187 @@ public int Native_InfectClient(Handle plugin, int numParams)
         InfectPlayer(victim, attacker, alpha);
     }
     return 0;
+}
+
+// ========================================================================
+// Admin natives (used by rlze_admin). Each one goes through the same paths the round engine uses, so
+// lives, Alpha status, the win checks and the round-end watchdog stay consistent.
+// ========================================================================
+
+public int Native_HasOutbreakStarted(Handle plugin, int numParams)
+{
+    return (IsModEnabled() && g_bRoundActive && g_bFirstInfectionDone);
+}
+
+public int Native_ForceRoundWin(Handle plugin, int numParams)
+{
+    TFTeam team = view_as<TFTeam>(GetNativeCell(1));
+    if (!IsModEnabled() || !g_bRoundActive || (team != TFTeam_Red && team != TFTeam_Blue)
+        || GameRules_GetRoundState() != RoundState_RoundRunning)
+    {
+        return false;
+    }
+
+    char reason[BUF_LARGE];
+    GetNativeString(2, reason, sizeof(reason));
+    ForceTeamWin(team, reason);
+    return true;
+}
+
+public int Native_AdminSlay(Handle plugin, int numParams)
+{
+    int client = GetNativeCell(1);
+    if (client < 1 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+    {
+        return false;
+    }
+
+    g_bAdminSlain[client] = true;
+    ForcePlayerSuicide(client);
+    g_bAdminSlain[client] = false; // player_death already ran (or the slay didn't take)
+    return !IsPlayerAlive(client);
+}
+
+public int Native_RespawnPlayer(Handle plugin, int numParams)
+{
+    int client = GetNativeCell(1);
+    if (!IsModEnabled() || client < 1 || client > MaxClients || !IsClientInGame(client) || IsPlayerAlive(client))
+    {
+        return false;
+    }
+
+    // Players who chose spectator stay there; Zombies moved there for running out of lives come back
+    TFTeam team = TF2_GetClientTeam(client);
+    if (team != TFTeam_Red && team != TFTeam_Blue && !g_bOutOfLives[client])
+    {
+        return false;
+    }
+
+    if (!g_bRoundActive)
+    {
+        TF2_RespawnPlayer(client);
+        return true;
+    }
+
+    if (!g_bFirstInfectionDone)
+    {
+        if (team != TFTeam_Blue)
+        {
+            ChangeClientTeam(client, view_as<int>(TFTeam_Blue));
+        }
+        g_bIsZombie[client] = false;
+        g_iZombieMaxHP[client] = 0;
+        TF2_RespawnPlayer(client);
+        return true;
+    }
+
+    // After the outbreak everyone respawns as a Zombie. An out-of-lives Zombie gets one more life:
+    // lives used stay as they were, so the next death puts them out again.
+    g_bOutOfLives[client] = false;
+    if (!g_bIsZombie[client])
+    {
+        InfectPlayer(client, 0, false);
+    }
+    else
+    {
+        ChangeClientTeam(client, view_as<int>(TFTeam_Red));
+        TF2_RespawnPlayer(client);
+    }
+    return true;
+}
+
+public int Native_MakeHuman(Handle plugin, int numParams)
+{
+    int client = GetNativeCell(1);
+    if (!IsModEnabled() || client < 1 || client > MaxClients || !IsClientInGame(client))
+    {
+        return false;
+    }
+
+    TFTeam team = TF2_GetClientTeam(client);
+    if (team != TFTeam_Red && team != TFTeam_Blue && !g_bOutOfLives[client])
+    {
+        return false;
+    }
+
+    bool wasAlive = (team == TFTeam_Red || team == TFTeam_Blue) && IsPlayerAlive(client);
+    float savedPos[VEC3_LEN];
+    float savedAng[VEC3_LEN];
+    if (wasAlive)
+    {
+        GetClientAbsOrigin(client, savedPos);
+        GetClientEyeAngles(client, savedAng);
+    }
+
+    ResetClientState(client);
+    g_bWasHumanAtOutbreak[client] = true; // the spawn handler keeps them a Survivor after the outbreak
+
+    if (team != TFTeam_Blue)
+    {
+        if (wasAlive)
+        {
+            SwitchTeamAlive(client, TFTeam_Blue);
+        }
+        else
+        {
+            ChangeClientTeam(client, view_as<int>(TFTeam_Blue));
+        }
+    }
+
+    // A fresh spawn gives back the Survivor loadout and HP; a living player stays where they stood
+    TF2_RespawnPlayer(client);
+    if (wasAlive)
+    {
+        TeleportEntity(client, savedPos, savedAng, view_as<float>({0.0, 0.0, 0.0}));
+    }
+
+    if (g_bRoundActive && g_bFirstInfectionDone)
+    {
+        RequestFrame(Frame_CheckWinConditions); // the last Zombie turned back ends the round
+    }
+    return true;
+}
+
+int GetRoundTimerEntity()
+{
+    int timerEnt = EntRefToEntIndex(g_iRoundTimerRef);
+    return (timerEnt != INVALID_ENT_REFERENCE && IsValidEntity(timerEnt)) ? timerEnt : -1;
+}
+
+public int Native_GetRoundTimeLeft(Handle plugin, int numParams)
+{
+    int timerEnt = GetRoundTimerEntity();
+    if (!IsModEnabled() || !g_bRoundActive || timerEnt == -1)
+    {
+        return -1;
+    }
+
+    float left;
+    if (GetEntProp(timerEnt, Prop_Send, "m_bTimerPaused"))
+    {
+        left = GetEntPropFloat(timerEnt, Prop_Send, "m_flTimeRemaining");
+    }
+    else
+    {
+        left = GetEntPropFloat(timerEnt, Prop_Send, "m_flTimerEndTime") - GetGameTime();
+    }
+    return (left > 0.0) ? RoundToCeil(left) : 0;
+}
+
+// This round only: unlike RLZE_SetRoundTime (the map's roundtime_new) the next round starts with the
+// map's normal round time again.
+public int Native_SetRoundTimeLeft(Handle plugin, int numParams)
+{
+    if (!IsModEnabled() || !g_bRoundActive)
+    {
+        return false;
+    }
+
+    int secs = GetNativeCell(1);
+    if (secs < 10)
+    {
+        secs = 10;
+    }
+    SpawnOrUpdateRoundTimer(secs);
+    return true;
 }
