@@ -29,3 +29,7 @@ Thumbs.db
 
 # Server-only secrets (Discord webhook for rlze_feedback): never commit
 addons/sourcemod/configs/redline_ze/feedback.cfg
+
+# Go tooling (tools/rlze-go) build output
+tools/rlze-go/rlze
+tools/rlze-go/rlze.exe

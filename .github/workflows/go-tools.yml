@@ -1,0 +1,25 @@
+name: go-tools
+
+# Scoped to the Go proof of concept under tools/rlze-go. It runs only when that
+# directory changes, so it can never block a plugin build or release.
+on:
+  pull_request:
+    paths:
+      - "tools/rlze-go/**"
+  push:
+    paths:
+      - "tools/rlze-go/**"
+  workflow_dispatch:
+
+jobs:
+  parity:
+    name: Go port at parity with the Python tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/rlze-go/go.mod
+      - name: Unit tests and parity gate
+        working-directory: tools/rlze-go
+        run: go test ./...
