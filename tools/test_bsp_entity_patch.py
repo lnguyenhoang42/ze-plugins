@@ -52,9 +52,27 @@ class ApplyEditTests(unittest.TestCase):
             bep.apply_patch(ents, patch)
 
 
+class AddEntityTests(unittest.TestCase):
+    def test_add_appends_entity(self):
+        ents = sample()
+        bep.apply_patch(ents, {"edits": [{"add": {"classname": "trigger_push", "targetname": "rlze_x", "model": "*5"}}]})
+        self.assertEqual(ents[-1], [("classname", "trigger_push"), ("targetname", "rlze_x"), ("model", "*5")])
+
+    def test_add_twice_fails(self):
+        ents = sample()
+        patch = {"edits": [{"add": {"classname": "trigger_push", "targetname": "rlze_x"}}]}
+        bep.apply_patch(ents, patch)
+        with self.assertRaises(bep.PatchError):
+            bep.apply_patch(ents, patch)
+
+    def test_add_needs_targetname(self):
+        with self.assertRaises(bep.PatchError):
+            bep.apply_patch(sample(), {"edits": [{"add": {"classname": "trigger_push"}}]})
+
+
 class PatchFileTests(unittest.TestCase):
     def test_patch_files_are_well_formed(self):
-        allowed = {"why", "match", "expect", "remove_outputs", "replace_in_outputs", "set"}
+        allowed = {"why", "match", "expect", "remove_outputs", "replace_in_outputs", "set", "add"}
         files = sorted(Path(__file__).with_name("entity_patches").glob("*.json"))
         self.assertTrue(files)
         for path in files:
@@ -62,7 +80,7 @@ class PatchFileTests(unittest.TestCase):
             self.assertEqual(data.get("map"), path.stem, path.name)
             self.assertTrue(data.get("edits"), path.name)
             for edit in data["edits"]:
-                self.assertTrue(edit.get("match"), path.name)
+                self.assertTrue(edit.get("match") or edit.get("add"), path.name)
                 self.assertFalse(set(edit) - allowed, f"{path.name}: unknown keys {set(edit) - allowed}")
 
 

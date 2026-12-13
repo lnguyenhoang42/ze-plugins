@@ -35,10 +35,15 @@ ConVar g_cvLadders;
 ConVar g_cvLadderSpeed;
 ConVar g_cvLadderStrafe;
 ConVar g_cvSniperClimb;
+ConVar g_cvSniperClimbCooldown;
+ConVar g_cvSniperClimbMax;
+ConVar g_cvSniperClimbSpeed;
 ConVar g_cvAirblastCooldown;
 ConVar g_cvFallDamageScale;
 ConVar g_cvScoutSpeedScale;
 ConVar g_cvFonBoostScale;
+ConVar g_cvSoldierAirControl;
+ConVar g_cvDemoAirControl;
 ConVar g_cvBowExplosion;
 ConVar g_cvBowExplosionDmg;
 ConVar g_cvBowExplosionRadius;
@@ -68,6 +73,7 @@ float g_flNextStuckUse[MAXPLAYERS + 1];
 float g_flFonPrevVel[MAXPLAYERS + 1][VEC3_LEN];
 bool  g_bFonPending[MAXPLAYERS + 1];
 float g_flScoutSpeedAttr[MAXPLAYERS + 1];   // "move speed bonus" value we put on the player (1.0 = none)
+float g_flAirControlAttr[MAXPLAYERS + 1];   // "mod_air_control_blast_jump" value we put on the player (1.0 = none)
 
 float g_flPreDamageVel[MAXPLAYERS + 1][VEC3_LEN];
 bool  g_bBlastJumpPending[MAXPLAYERS + 1];
@@ -88,6 +94,8 @@ bool  g_bOnLadder[MAXPLAYERS + 1];
 float g_flLadderDetachUntil[MAXPLAYERS + 1];
 float g_flNextSyringeStun[MAXPLAYERS + 1];
 float g_flNextKbStun[MAXPLAYERS + 1];
+float g_flNextSniperClimb[MAXPLAYERS + 1];
+int   g_iSniperClimbsInAir[MAXPLAYERS + 1];
 
 // Knockback burst: rapid small hits (minigun bullets, shotgun pellets) each push too little to lift a
 // Zombie off the floor or slow it, so they only cancelled its run and pinned it in place. Their pushes
@@ -121,10 +129,15 @@ public void OnPluginStart()
     g_cvLadderSpeed       = CreateConVar("sm_rlze_ladder_speed", "310.0", "Vertical movement speed on CS:S func_ladders.", _, true, 100.0, true, 600.0);
     g_cvLadderStrafe      = CreateConVar("sm_rlze_ladder_strafe", "190.0", "Horizontal movement speed while strafing on ladders.", _, true, 0.0, true, 400.0);
     g_cvSniperClimb       = CreateConVar("sm_rlze_sniper_climb", "1", "Allow Zombie Snipers (not Humans) to wall-climb with melee swings.", _, true, 0.0, true, 1.0);
+    g_cvSniperClimbCooldown = CreateConVar("sm_rlze_sniper_climb_cooldown", "1.5", "Seconds between two Zombie Sniper wall-climb boosts.", _, true, 0.0, true, 10.0);
+    g_cvSniperClimbMax    = CreateConVar("sm_rlze_sniper_climb_max", "3", "Wall-climb boosts a Zombie Sniper gets before touching the ground again (0 = no limit).", _, true, 0.0, true, 20.0);
+    g_cvSniperClimbSpeed  = CreateConVar("sm_rlze_sniper_climb_speed", "480.0", "Upward speed of one Zombie Sniper wall-climb boost.", _, true, 100.0, true, 1000.0);
     g_cvAirblastCooldown  = CreateConVar("sm_rlze_airblast_cooldown", "3.5", "Minimum time between Human Pyro airblasts.", _, true, 0.5, true, 15.0);
     g_cvFallDamageScale   = CreateConVar("sm_rlze_falldamage_scale", "0.25", "Fall damage multiplier for Human Survivors (Zombies take none).", _, true, 0.0, true, 1.0);
 
     g_cvScoutSpeedScale    = CreateConVar("sm_rlze_scout_speed_scale", "0.85", "Speed multiplier for Human Scouts (1.0 = stock TF2 Scout speed).", _, true, 0.5, true, 1.5);
+    g_cvSoldierAirControl  = CreateConVar("sm_rlze_soldier_air_control", "0.5", "Air control of Survivor Soldiers while rocket jumping (1.0 = stock, 0.5 = half), against pogo / air-strafe tricks.", _, true, 0.1, true, 1.0);
+    g_cvDemoAirControl     = CreateConVar("sm_rlze_demo_air_control", "1.0", "Air control of Survivor Demomen while sticky jumping (1.0 = stock).", _, true, 0.1, true, 1.0);
     g_cvFonBoostScale      = CreateConVar("sm_rlze_fon_boost_scale", "0.55", "Scales the upward self-push from Force-of-Nature shots while airborne (1.0 = stock).", _, true, 0.0, true, 1.0);
     g_cvBowExplosion       = CreateConVar("sm_rlze_bow_explosion", "1", "Human Huntsman / Fortified Compound arrows explode on impact.", _, true, 0.0, true, 1.0);
     g_cvBowExplosionDmg    = CreateConVar("sm_rlze_bow_explosion_damage", "90.0", "Explosion damage dealt to Zombies in radius by bow arrows.", _, true, 0.0, true, 500.0);
@@ -200,13 +213,18 @@ public void OnPluginEnd()
 {
     RLZE_RestoreConVars(g_hCvarOriginals);
 
-    // Don't leave the Scout speed attribute on players after unload
+    // Don't leave the Scout speed / air control attributes on players after unload
     for (int i = 1; i <= MaxClients; i++)
     {
         if (IsClientInGame(i) && FloatAbs(g_flScoutSpeedAttr[i] - 1.0) >= 0.001 && g_flScoutSpeedAttr[i] > 0.0)
         {
             SetPlayerSpeedAttribute(i, 1.0);
             g_flScoutSpeedAttr[i] = 1.0;
+        }
+        if (IsClientInGame(i) && FloatAbs(g_flAirControlAttr[i] - 1.0) >= 0.001 && g_flAirControlAttr[i] > 0.0)
+        {
+            SetPlayerAttribute(i, "mod_air_control_blast_jump", 1.0);
+            g_flAirControlAttr[i] = 1.0;
         }
     }
 }
@@ -254,6 +272,8 @@ public void OnClientPutInServer(int client)
     g_flLadderDetachUntil[client] = 0.0;
     g_flNextSyringeStun[client] = 0.0;
     g_flNextKbStun[client] = 0.0;
+    g_flNextSniperClimb[client] = 0.0;
+    g_iSniperClimbsInAir[client] = 0;
     g_flKbBurst[client] = 0.0;
     g_flKbBurstTime[client] = 0.0;
     g_flNextAirblast[client] = 0.0;
@@ -264,6 +284,7 @@ public void OnClientPutInServer(int client)
     g_bFonPending[client]      = false;
     g_bBlastJumpPending[client] = false;
     g_flScoutSpeedAttr[client] = 1.0;
+    g_flAirControlAttr[client] = 1.0;
     g_bHasSafePos[client]      = false;
     g_flNextStuckUse[client]   = 0.0;
 
@@ -330,12 +351,20 @@ public Action Timer_ScanLadderBrushes(Handle timer)
 // !stuck - free players trapped in props / glitched into walls
 // ========================================================================
 
+// World geometry (entity 0) counts too: it used to be skipped, so being stuck in a wall wasn't seen,
+// a floor made of world didn't count as ground, and a path through a wall looked clear.
 public bool TraceFilter_StuckCheck(int entity, int contentsMask, any data)
 {
-    return entity > MaxClients && entity != data;
+    return entity == 0 || (entity > MaxClients && entity != data);
 }
 
 bool IsHullBlocked(int client, const float pos[VEC3_LEN])
+{
+    return GetHullBlocker(client, pos) != -1;
+}
+
+// The entity the player's hull overlaps at `pos` (0 = world), or -1 if none
+int GetHullBlocker(int client, const float pos[VEC3_LEN])
 {
     float mins[VEC3_LEN];
     float maxs[VEC3_LEN];
@@ -343,9 +372,40 @@ bool IsHullBlocked(int client, const float pos[VEC3_LEN])
     GetEntPropVector(client, Prop_Send, "m_vecMaxs", maxs);
 
     Handle tr = TR_TraceHullFilterEx(pos, pos, mins, maxs, MASK_PLAYERSOLID, TraceFilter_StuckCheck, client);
-    bool blocked = TR_DidHit(tr);
+    int blocker = TR_DidHit(tr) ? TR_GetEntityIndex(tr) : -1;
     delete tr;
-    return blocked;
+    return blocker;
+}
+
+int g_iStuckIgnore = -1;
+
+public bool TraceFilter_StuckLine(int entity, int contentsMask, any data)
+{
+    return entity != g_iStuckIgnore && (entity == 0 || (entity > MaxClients && entity != data));
+}
+
+// Going back to the last safe spot must not cross anything but what the player is stuck in: if a door
+// closed (or a wall stands) between them and that spot, they stay on their own side.
+bool CanReturnToSafeSpot(int client, const float pos[VEC3_LEN], const float safe[VEC3_LEN], int stuckIn)
+{
+    if (stuckIn == 0)
+    {
+        return true; // glitched into world geometry: a line from inside it tells nothing, trust the recent spot
+    }
+
+    float from[VEC3_LEN];
+    float to[VEC3_LEN];
+    from = pos;
+    to = safe;
+    from[AXIS_Z] += 24.0;
+    to[AXIS_Z] += 24.0;
+
+    g_iStuckIgnore = (stuckIn > 0) ? stuckIn : -1;
+    Handle tr = TR_TraceRayFilterEx(from, to, MASK_PLAYERSOLID, RayType_EndPoint, TraceFilter_StuckLine, client);
+    bool clear = !TR_DidHit(tr);
+    delete tr;
+    g_iStuckIgnore = -1;
+    return clear;
 }
 
 bool HasGroundBelow(int client, const float pos[VEC3_LEN])
@@ -449,7 +509,8 @@ public Action Command_Stuck(int client, int args)
 
     float pos[VEC3_LEN];
     GetClientAbsOrigin(client, pos);
-    if (!IsHullBlocked(client, pos))
+    int stuckIn = GetHullBlocker(client, pos);
+    if (stuckIn == -1)
     {
         PrintToChat(client, "%s \x07EBEBEBYou don't appear to be stuck. Try moving first, then use \x07FFD700!stuck\x07EBEBEB again.", RLZE_CHAT_TAG);
         return Plugin_Handled;
@@ -461,7 +522,8 @@ public Action Command_Stuck(int client, int args)
     bool safeUsable = g_bHasSafePos[client]
         && (now - g_flSafePosTime[client]) <= STUCK_SAFEPOS_MAX_AGE
         && GetVectorDistance(pos, g_vLastSafePos[client]) <= STUCK_SAFEPOS_MAX_DIST
-        && !IsHullBlocked(client, g_vLastSafePos[client]);
+        && !IsHullBlocked(client, g_vLastSafePos[client])
+        && CanReturnToSafeSpot(client, pos, g_vLastSafePos[client], stuckIn);
 
     float dest[VEC3_LEN];
     bool found = false;
@@ -495,6 +557,8 @@ public Action Command_Stuck(int client, int args)
 // tf2attributes doesn't run on 64-bit servers, so it is added through VScript.
 public void OnClientPostThinkPost(int client)
 {
+    UpdateAirControlAttribute(client);
+
     float want = 1.0;
     if (IsPlayerAlive(client) && TF2_GetPlayerClass(client) == TFClass_Scout && IsRedlineEnabled()
         && !(LibraryExists("redline_ze") && RLZE_IsPlayerZombie(client)))
@@ -521,17 +585,49 @@ public void OnClientPostThinkPost(int client)
 
 void SetPlayerSpeedAttribute(int client, float value)
 {
-    char code[96];
+    SetPlayerAttribute(client, "move speed bonus", value);
+}
+
+void SetPlayerAttribute(int client, const char[] attribute, float value)
+{
+    char code[BUF_LARGE];
     if (FloatAbs(value - 1.0) < 0.001)
     {
-        strcopy(code, sizeof(code), "self.RemoveCustomAttribute(\"move speed bonus\")");
+        FormatEx(code, sizeof(code), "self.RemoveCustomAttribute(\"%s\")", attribute);
     }
     else
     {
-        FormatEx(code, sizeof(code), "self.AddCustomAttribute(\"move speed bonus\", %.3f, -1)", value);
+        FormatEx(code, sizeof(code), "self.AddCustomAttribute(\"%s\", %.3f, -1)", attribute, value);
     }
     SetVariantString(code);
     AcceptEntityInput(client, "RunScriptCode");
+}
+
+// Survivor Soldiers (and Demomen, off by default) get less air control while blast jumping, through
+// TF2's own blast-jump air control attribute (the Mantreads / Air Strike one, below 1.0 here). It is a
+// networked attribute, so the client predicts it: no rubber-banding mid-air.
+void UpdateAirControlAttribute(int client)
+{
+    float want = 1.0;
+    if (IsPlayerAlive(client) && IsRedlineEnabled() && IsSurvivorSafe(client))
+    {
+        TFClassType cls = TF2_GetPlayerClass(client);
+        if (cls == TFClass_Soldier)
+        {
+            want = g_cvSoldierAirControl.FloatValue;
+        }
+        else if (cls == TFClass_DemoMan)
+        {
+            want = g_cvDemoAirControl.FloatValue;
+        }
+    }
+
+    if (FloatAbs(want - g_flAirControlAttr[client]) < 0.001)
+    {
+        return;
+    }
+    g_flAirControlAttr[client] = want;
+    SetPlayerAttribute(client, "mod_air_control_blast_jump", want);
 }
 
 // Force-of-Nature: after a shot fired while airborne, cut the upward part of the self-knockback.
@@ -786,8 +882,11 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
         ResetPlayerLadderState(client);
         g_iAirJumpsUsed[client] = 0;
         g_iPrevButtons[client] = 0;
+        g_iSniperClimbsInAir[client] = 0;
+        g_flNextSniperClimb[client] = 0.0;
         g_bHasSafePos[client] = false;
         g_flScoutSpeedAttr[client] = 0.0;   // force a re-check (apply or remove) on the next think
+        g_flAirControlAttr[client] = 0.0;
     }
 
     if (!IsRedlineEnabled())
@@ -907,6 +1006,11 @@ public Action OnPlayerRunCmd(int client, int &buttons)
         && !(LibraryExists("redline_ze") && RLZE_IsPlayerZombie(client)))
     {
         HandleForceOfNature(client, buttons);
+    }
+
+    if ((GetEntityFlags(client) & FL_ONGROUND) != 0)
+    {
+        g_iSniperClimbsInAir[client] = 0;
     }
 
     bool wasOnLadder = g_bOnLadder[client];
@@ -1417,7 +1521,9 @@ public Action OnClientTakeDamage(int victim, int &attacker, int &inflictor, floa
 
     // Blast-jump nerf applies on every ZE map at all times (also while waiting for players),
     // otherwise stock rocket / sticky jumps skip whole map sections.
-    if (victim == attacker && IsSurvivorSafe(victim) && (damagetype & DMG_BLAST) != 0)
+    // The Ullapool Caber explosion stays stock TF2 (its full boost and self-damage).
+    if (victim == attacker && IsSurvivorSafe(victim) && (damagetype & DMG_BLAST) != 0
+        && damagecustom != TF_CUSTOM_STICKBOMB_EXPLOSION)
     {
         GetEntPropVector(victim, Prop_Data, "m_vecVelocity", g_flPreDamageVel[victim]);
         g_bBlastJumpPending[victim] = true;
@@ -1772,10 +1878,22 @@ public Action TF2_CalcIsAttackCritical(int client, int weapon, char[] weaponname
 
     bool hit = TR_DidHit(trace);
     delete trace;
-    if (hit)
+    if (!hit)
     {
-        RequestFrame(Frame_ApplySniperClimb, GetClientUserId(client));
+        return Plugin_Continue;
     }
+
+    // Swinging into a wall again and again used to climb forever: one boost per cooldown, and only a few
+    // before the Sniper has to land.
+    float now = GetGameTime();
+    int maxClimbs = g_cvSniperClimbMax.IntValue;
+    if (now < g_flNextSniperClimb[client] || (maxClimbs > 0 && g_iSniperClimbsInAir[client] >= maxClimbs))
+    {
+        return Plugin_Continue;
+    }
+    g_flNextSniperClimb[client] = now + g_cvSniperClimbCooldown.FloatValue;
+    g_iSniperClimbsInAir[client]++;
+    RequestFrame(Frame_ApplySniperClimb, GetClientUserId(client));
 
     return Plugin_Continue;
 }
@@ -1797,7 +1915,7 @@ public void Frame_ApplySniperClimb(int userid)
 
     float velocity[VEC3_LEN];
     GetEntPropVector(client, Prop_Data, "m_vecVelocity", velocity);
-    velocity[AXIS_Z] = 480.0;
+    velocity[AXIS_Z] = g_cvSniperClimbSpeed.FloatValue;
     TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, velocity);
 }
 

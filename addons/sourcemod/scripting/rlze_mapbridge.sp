@@ -62,6 +62,13 @@ Handle g_hStageWinTimer;
 ArrayList g_hProfileIgnoreButtons;
 ArrayList g_hProfileBossCounters;
 ArrayList g_hProfileBossBreakables;
+ArrayList g_hProfileHomingTargets;        // profile "homing_targets": entities Survivor rockets curve toward
+ArrayList g_hHomingTargetRefs;            // live entities with those names (refreshed every second)
+ArrayList g_hHomingRockets;               // Survivor rockets in flight while homing targets exist
+ConVar    g_cvRocketHoming;
+ConVar    g_cvRocketHomingTurn;
+ConVar    g_cvRocketHomingRange;
+ConVar    g_cvRocketHomingCone;
 ArrayList g_hProfileExtraButtonClasses;   // profile "extra_button_classes": more button-like classnames
 float     g_flProfileHurtScale = 1.0;     // profile "hurt_scale": trigger_hurt damage multiplier
 bool      g_bEdictCapLogged;              // R4: logged this round that an entity above the cap was skipped
@@ -93,6 +100,7 @@ bool         g_bShownFlTip[MAXPLAYERS + 1];
 
 char         g_szLastMapSay[BUF_TEXT];
 float        g_flLastMapSayTime;
+bool         g_bThirdPerson[MAXPLAYERS + 1];
 
 public void OnPluginStart()
 {
@@ -111,6 +119,11 @@ public void OnPluginStart()
     g_cvBlockVoiceSubtitles = CreateConVar("sm_rlze_block_voice_subtitles", "1", "Hide TF2 VoiceSubtitle text while preserving voice audio.", _, true, 0.0, true, 1.0);
     g_cvHideChatTriggers    = CreateConVar("sm_rlze_hide_chat_triggers", "1", "Hide /command (silent trigger) chat text. !commands stay visible.", _, true, 0.0, true, 1.0);
     g_cvHideTeamJoins       = CreateConVar("sm_rlze_hide_team_joins", "1", "Hide the '<player> joined team BLU/RED' chat messages (infection swaps spam them).", _, true, 0.0, true, 1.0);
+    g_cvRocketHoming        = CreateConVar("sm_rlze_rocket_homing", "1", "Survivor Soldier rockets curve toward the entities a map profile lists in homing_targets (bosses, moving enemies). Maps without that key are unaffected.", _, true, 0.0, true, 1.0);
+    g_cvRocketHomingTurn    = CreateConVar("sm_rlze_rocket_homing_turn", "0.10", "How hard a rocket turns toward its target each tick (0.05 = gentle, 0.3 = sharp).", _, true, 0.01, true, 1.0);
+    g_cvRocketHomingRange   = CreateConVar("sm_rlze_rocket_homing_range", "1500.0", "Rockets only home on a target closer than this.", _, true, 100.0, true, 5000.0);
+    g_cvRocketHomingCone    = CreateConVar("sm_rlze_rocket_homing_cone", "40.0", "Rockets only home on a target within this many degrees of where they fly (a shot must be aimed roughly at the boss).", _, true, 5.0, true, 90.0);
+    CreateTimer(1.0, Timer_RefreshHomingTargets, _, TIMER_REPEAT);
     g_cvShootableDebris     = CreateConVar("sm_rlze_shootable_debris", "1", "Make CS:S 'debris' physboxes (boss hitboxes) hittable by TF2 bullets while players still walk through them.", _, true, 0.0, true, 1.0);
 
     AutoExecConfig(true, "redline_ze_mapbridge");
@@ -124,6 +137,9 @@ public void OnPluginStart()
     g_hProfileIgnoreButtons  = new ArrayList(ByteCountToCells(BUF_MED));
     g_hProfileBossCounters   = new ArrayList(ByteCountToCells(BUF_MED));
     g_hProfileBossBreakables = new ArrayList(ByteCountToCells(BUF_MED));
+    g_hProfileHomingTargets  = new ArrayList(ByteCountToCells(BUF_MED));
+    g_hHomingTargetRefs      = new ArrayList();
+    g_hHomingRockets         = new ArrayList();
     g_hProfileExtraButtonClasses = new ArrayList(ByteCountToCells(BUF_MED));
     g_hProfileCvarNames      = new ArrayList(ByteCountToCells(BUF_MED));
     g_hProfileCvarValues     = new ArrayList(ByteCountToCells(BUF_MED));
@@ -145,6 +161,12 @@ public void OnPluginStart()
     RegServerCmd("roundtime_new", ServerCmd_RoundTimeNew);
     RegConsoleCmd("sm_fl", Command_ToggleFlashlight, "Toggle personal ZE flashlight.");
     RegConsoleCmd("sm_flashlight", Command_ToggleFlashlight, "Toggle personal ZE flashlight.");
+    RegConsoleCmd("sm_tp", Command_ThirdPerson, "Switch to third-person view.");
+    RegConsoleCmd("sm_thirdperson", Command_ThirdPerson, "Switch to third-person view.");
+    RegConsoleCmd("sm_fp", Command_FirstPerson, "Switch back to first-person view.");
+    RegConsoleCmd("sm_firstperson", Command_FirstPerson, "Switch back to first-person view.");
+    HookEvent("player_spawn", Event_RefreshThirdPerson);
+    HookEvent("post_inventory_application", Event_RefreshThirdPerson);
     RegAdminCmd("sm_rlze_reloadprofile", Command_ReloadProfile, ADMFLAG_CONFIG, "Reload the current map's Redline ZE Map Profile.");
 
     AddCommandListener(Command_InterceptSay, "say");
@@ -266,6 +288,7 @@ void ResetMapProfileDefaults()
     g_hProfileIgnoreButtons.Clear();
     g_hProfileBossCounters.Clear();
     g_hProfileBossBreakables.Clear();
+    g_hProfileHomingTargets.Clear();
     g_hProfileExtraButtonClasses.Clear();
     g_hProfileCvarNames.Clear();
     g_hProfileCvarValues.Clear();
@@ -325,6 +348,12 @@ void LoadCurrentMapProfile()
     if (csvBuf[AXIS_X] != '\0')
     {
         AppendCsvIntoLowerList(csvBuf, g_hProfileBossBreakables);
+    }
+
+    kv.GetString("homing_targets", csvBuf, sizeof(csvBuf), "");
+    if (csvBuf[AXIS_X] != '\0')
+    {
+        AppendCsvIntoLowerList(csvBuf, g_hProfileHomingTargets);
     }
 
     g_iProfileHumanOnlyButtons = kv.GetNum("human_only_buttons", -1);
@@ -675,6 +704,7 @@ public void OnMapEnd()
 
 public void OnClientDisconnect(int client)
 {
+    g_bThirdPerson[client] = false;
     DestroyFlashlightEntity(client);
     g_bFlashlightOn[client]  = false;
     g_bShownFlTip[client]    = false;
@@ -739,6 +769,160 @@ public void OnEntityCreated(int entity, const char[] classname)
     {
         SDKHook(entity, SDKHook_SpawnPost, OnBossCounterSpawnPost);
     }
+    else if (StrEqual(classname, "tf_projectile_rocket") && g_hHomingTargetRefs.Length > 0)
+    {
+        RequestFrame(Frame_TrackHomingRocket, EntIndexToEntRef(entity));
+    }
+}
+
+// ========================================================================
+// Homing rockets (opt-in per map): Survivor Soldier rockets curve toward the bosses / moving enemies a
+// map profile lists in "homing_targets", which can move faster than a rocket flies. Only rockets already
+// flying roughly at a target, in range and in sight, turn, and only gently: aiming still matters.
+// ========================================================================
+
+public Action Timer_RefreshHomingTargets(Handle timer)
+{
+    g_hHomingTargetRefs.Clear();
+    if (!g_cvRocketHoming.BoolValue || g_hProfileHomingTargets.Length == 0 || !IsRedlineEnabled()
+        || !LibraryExists("redline_ze") || !RLZE_IsRoundActive())
+    {
+        g_hHomingRockets.Clear();
+        return Plugin_Continue;
+    }
+
+    int maxEnts = GetMaxEntities();
+    for (int ent = MaxClients + 1; ent < maxEnts; ent++)
+    {
+        if (IsValidEntity(ent) && HasEntProp(ent, Prop_Data, "m_iName") && HasEntProp(ent, Prop_Send, "m_vecMins")
+            && IsEntityNameInProfileList(ent, g_hProfileHomingTargets))
+        {
+            g_hHomingTargetRefs.Push(EntIndexToEntRef(ent));
+        }
+    }
+    return Plugin_Continue;
+}
+
+public void Frame_TrackHomingRocket(int ref)
+{
+    int rocket = EntRefToEntIndex(ref);
+    if (rocket == INVALID_ENT_REFERENCE || !IsValidEntity(rocket) || !LibraryExists("redline_ze"))
+    {
+        return;
+    }
+
+    int owner = GetEntPropEnt(rocket, Prop_Send, "m_hOwnerEntity");
+    if (owner >= 1 && owner <= MaxClients && IsClientInGame(owner) && !RLZE_IsPlayerZombie(owner)
+        && TF2_GetPlayerClass(owner) == TFClass_Soldier)
+    {
+        g_hHomingRockets.Push(ref);
+    }
+}
+
+public void OnGameFrame()
+{
+    if (g_hHomingRockets == null || g_hHomingRockets.Length == 0)
+    {
+        return;
+    }
+
+    float turn = g_cvRocketHomingTurn.FloatValue;
+    float range = g_cvRocketHomingRange.FloatValue;
+    float minDot = Cosine(DegToRad(g_cvRocketHomingCone.FloatValue));
+
+    for (int i = g_hHomingRockets.Length - 1; i >= 0; i--)
+    {
+        int rocket = EntRefToEntIndex(g_hHomingRockets.Get(i));
+        if (rocket == INVALID_ENT_REFERENCE || !IsValidEntity(rocket))
+        {
+            g_hHomingRockets.Erase(i);
+            continue;
+        }
+
+        float pos[VEC3_LEN];
+        float vel[VEC3_LEN];
+        GetEntPropVector(rocket, Prop_Data, "m_vecAbsOrigin", pos);
+        GetEntPropVector(rocket, Prop_Data, "m_vecAbsVelocity", vel);
+        float speed = GetVectorLength(vel);
+        if (speed < 1.0)
+        {
+            continue;
+        }
+        float dir[VEC3_LEN];
+        NormalizeVector(vel, dir);
+
+        float aim[VEC3_LEN];
+        if (!FindHomingTarget(rocket, pos, dir, range, minDot, aim))
+        {
+            continue;
+        }
+
+        for (int axis = AXIS_X; axis <= AXIS_Z; axis++)
+        {
+            dir[axis] += (aim[axis] - dir[axis]) * turn;
+        }
+        NormalizeVector(dir, dir);
+        ScaleVector(dir, speed);
+
+        float ang[VEC3_LEN];
+        GetVectorAngles(dir, ang);
+        TeleportEntity(rocket, NULL_VECTOR, ang, dir);
+    }
+}
+
+// The closest-to-the-flight-path target in range, cone and sight; aim = unit vector toward its center
+bool FindHomingTarget(int rocket, const float pos[VEC3_LEN], const float dir[VEC3_LEN], float range, float minDot, float aim[VEC3_LEN])
+{
+    float bestDot = minDot;
+    bool found = false;
+    for (int t = 0; t < g_hHomingTargetRefs.Length; t++)
+    {
+        int target = EntRefToEntIndex(g_hHomingTargetRefs.Get(t));
+        if (target == INVALID_ENT_REFERENCE || !IsValidEntity(target))
+        {
+            continue;
+        }
+
+        float worldMin[VEC3_LEN];
+        float worldMax[VEC3_LEN];
+        float center[VEC3_LEN];
+        GetEntityWorldBounds(target, worldMin, worldMax, center);
+
+        float to[VEC3_LEN];
+        MakeVectorFromPoints(pos, center, to);
+        float dist = GetVectorLength(to);
+        if (dist < 1.0 || dist > range)
+        {
+            continue;
+        }
+        ScaleVector(to, 1.0 / dist);
+
+        float dot = GetVectorDotProduct(dir, to);
+        if (dot <= bestDot || !HasHomingLineOfSight(rocket, pos, center, target))
+        {
+            continue;
+        }
+        bestDot = dot;
+        aim = to;
+        found = true;
+    }
+    return found;
+}
+
+int g_iHomingTraceRocket;
+
+bool HasHomingLineOfSight(int rocket, const float from[VEC3_LEN], const float to[VEC3_LEN], int target)
+{
+    g_iHomingTraceRocket = rocket;
+    Handle tr = TR_TraceRayFilterEx(from, to, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_HomingLos);
+    bool clear = !TR_DidHit(tr) || TR_GetEntityIndex(tr) == target;
+    delete tr;
+    return clear;
+}
+
+public bool TraceFilter_HomingLos(int entity, int contentsMask)
+{
+    return entity != g_iHomingTraceRocket && (entity == 0 || entity > MaxClients);
 }
 
 public void OnShootableSpawnPost(int entity)
@@ -826,6 +1010,62 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
     if (client > 0)
     {
         DestroyFlashlightEntity(client);
+    }
+}
+
+// ========================================================================
+// !tp / !thirdperson and !fp / !firstperson: works for everyone, on every map and team
+// ========================================================================
+
+void ApplyThirdPerson(int client)
+{
+    SetVariantInt(g_bThirdPerson[client] ? 1 : 0);
+    AcceptEntityInput(client, "SetForcedTauntCam");
+}
+
+public Action Command_ThirdPerson(int client, int args)
+{
+    return SetClientThirdPerson(client, true);
+}
+
+public Action Command_FirstPerson(int client, int args)
+{
+    return SetClientThirdPerson(client, false);
+}
+
+Action SetClientThirdPerson(int client, bool thirdPerson)
+{
+    if (client <= 0 || !IsClientInGame(client))
+    {
+        return Plugin_Handled;
+    }
+
+    g_bThirdPerson[client] = thirdPerson;
+    if (IsPlayerAlive(client))
+    {
+        ApplyThirdPerson(client);
+    }
+    PrintToChat(client, "%s \x07EBEBEB%s view. Type \x07FFD700%s \x07EBEBEBto switch back.", RLZE_CHAT_TAG,
+        thirdPerson ? "Third-person" : "First-person", thirdPerson ? "!fp" : "!tp");
+    return Plugin_Handled;
+}
+
+// Respawning, infection and resupply reset the forced camera: put the player's choice back
+public void Event_RefreshThirdPerson(Event event, const char[] name, bool dontBroadcast)
+{
+    int client = GetClientOfUserId(event.GetInt("userid"));
+    if (client > 0 && g_bThirdPerson[client])
+    {
+        RequestFrame(Frame_RefreshThirdPerson, event.GetInt("userid"));
+    }
+}
+
+public void Frame_RefreshThirdPerson(int userid)
+{
+    int client = GetClientOfUserId(userid);
+    if (client > 0 && IsClientInGame(client) && IsPlayerAlive(client) && g_bThirdPerson[client])
+    {
+        ApplyThirdPerson(client);
     }
 }
 
@@ -1384,6 +1624,12 @@ public Action Command_InterceptSay(int client, const char[] command, int argc)
     {
         CancelStageWinTimer();
         g_hStageWinTimer = CreateTimer(6.5, Timer_ForceStageBlueWin);
+        // Stage beaten: dead Zombies must not respawn and spill into the win (core also makes sure
+        // the round really ends, so this can't leave a Zombie-less round running).
+        if (LibraryExists("redline_ze"))
+        {
+            RLZE_BlockRespawnsStageCleared();
+        }
     }
 
     if (g_cvHudTimers.BoolValue && g_hTimeRegex != null && g_hTimeRegex.Match(rawText) > 0)

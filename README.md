@@ -17,7 +17,7 @@ Redline ZE is split into seven independent plugins communicating through a light
 
 | Plugin | File | Core Responsibilities |
 |---|---|---|
-| **Core Engine** | `rlze_core.smx` | Manages setup respawns and strict Outbreak team assignment, applies uniform player scale, prevents Human HP carryover, uses lethal-threshold melee infection, preserves Demoknight shields and Spy invis watches, and manages the round clock. |
+| **Core Engine** | `rlze_core.smx` | Manages setup respawns and strict Outbreak team assignment, applies uniform player scale, prevents Human HP carryover, infects with one Zombie melee hit (Zombie Demoman / Spy: a few hits), preserves Demoknight shields and Spy invis watches, and manages the round clock. |
 | **Map Bridge** | `rlze_mapbridge.smx` | Loads per-map profiles, handles **hit-to-press switches**, glows and boss HUD, provides owner-only flashlights and stage auto-win, and suppresses **VoiceSubtitle** text and silent `/command` chat triggers (public `!commands` stay visible) without disabling the commands or voice audio. |
 | **Map Items** | `rlze_items.smx` | Pickup / use / drop of ported CS:S map items (carrier prop + pickup relay, middle-click or `!item` to use, `!drop` to drop), glowing orbs and a left-side item HUD. |
 | **Player Votes** | `rlze_votes.smx` | Player-started `!voteslay`, `!votemute` (voice), `!votegag` (chat) and `!votekick` with a pass ratio, a minimum Yes count, cooldowns, admin immunity and a temporary rejoin block after a kick. |
@@ -56,11 +56,13 @@ Older release notes: see [CHANGELOG.md](CHANGELOG.md).
 | **Shoot Yellow Props** | BLU Survivors | Damage shootable vents, barricades & boss cores (displays live remaining HP) |
 | **Equip The Atomizer** | BLU Scout | Unlocks **1 mid-air jump** (exact double-jump; stock Scout is single-jump only) |
 | **Hold `W` / `S` near a ladder** | All players | Climb CS:S `func_ladder` volumes at up to `310 HU/s`, strafe with `A` / `D`, and press `Space` to jump off |
-| **Zombie Sniper melee swing at a wall** | RED Zombie Sniper | Launch upward when a surface is detected within `75 HU` |
+| **Zombie Sniper melee swing at a wall** | RED Zombie Sniper | Launch upward when a surface is detected within `75 HU` (one boost per `1.5s`, up to `3` before landing) |
+| **`!tp`** / `!thirdperson`, **`!fp`** / `!firstperson` | All players, every map | Switch to third-person view and back (kept after respawning) |
+| **Change class right after spawning** | RED Zombies | Switch class on the spot, once: within `20s` of an Alpha spawn, `5s` of a regular spawn or infection |
 | **`!ci`** / `!classinfo` | All players | Show what Redline changes about your current class (also shown automatically the first time you play each class on a map) |
 | **`!voteslay`**, **`!votemute`**, **`!votegag`**, **`!votekick`** `[name]` | All players | Start a player vote to slay, voice-mute, chat-gag or kick someone (no name opens a player list) |
 | **`!suggest <idea>`**, **`!bug <what went wrong>`** (also `!feedback`) | All players | Send an idea or a bug report to the Redline team (see [Feedback & Suggestions](#-feedback--suggestions)) |
-| **`!stuck`** or `sm_stuck` | All players | Free yourself from props / walls (nearest free spot, else last safe position; `8s` cooldown) |
+| **`!stuck`** or `sm_stuck` | All players | Free yourself from props / walls (nearest free spot, else your last safe position if no door or wall is in between; `8s` cooldown) |
 | **Huntsman / Fortified Compound** | BLU Sniper | Arrows explode on impact, damaging nearby Zombies |
 | **Human Pyro airblast** | BLU Pyro | One airblast every `sm_rlze_airblast_cooldown` seconds |
 | **Build Sentry (Stock Wrench)** | BLU Engineer | Deploys rapid **Mini-Sentry** + passive `+10` metal regeneration |
@@ -126,6 +128,10 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_zm_mode` | `-1` | ZM survival rules: Survivors win when the round timer runs out and Zombies respawn without a life limit. `-1` = on for `zm_*` maps only, `0` = off, `1` = on (a map profile can force it). |
 | `sm_rlze_zm_roundtime` | `240` | Round length in seconds in ZM mode when the map doesn't set its own (`roundtime_new`). |
 | `sm_rlze_zm_zombie_lives` | `0` | Max lives per round for every Zombie in ZM mode (`0` = infinite). |
+| `sm_rlze_infect_hits_demo` | `2` | Melee hits from Zombie Demomen a Survivor takes before turning. Every other Zombie class infects in one hit. |
+| `sm_rlze_infect_hits_spy` | `2` | Melee hits from Zombie Spies a Survivor takes before turning (a backstab always infects at once). |
+| `sm_rlze_class_change_alpha` | `20` | Seconds after spawning in which an Alpha Zombie can change class on the spot, once (`0` = off). |
+| `sm_rlze_class_change_zombie` | `5` | Same for regular Zombies, after spawning or turning. |
 | `sm_rlze_alpha_replace` | `1` | If the last Zombie disconnects or goes to spectator, a random living Survivor becomes a new Alpha (needs 2+ Survivors) instead of the Survivors winning. |
 
 ### `redline_ze_mapbridge.cfg`
@@ -144,6 +150,10 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_hide_chat_triggers` | `1` | Hide silent `/command` trigger text while commands still run. Public `!commands` (e.g. `!rtv`, `!nominate`) stay visible. |
 | `sm_rlze_hide_team_joins` | `1` | Hide the "*player* joined team RED/BLU" chat spam (infections move players constantly). |
 | `sm_rlze_shootable_debris` | `1` | Make CS:S debris-collision physboxes (e.g. bosses) hittable by TF2 bullets. |
+| `sm_rlze_rocket_homing` | `1` | Survivor Soldier rockets curve toward the entities a map profile lists in `homing_targets` (maps without that key are unaffected). |
+| `sm_rlze_rocket_homing_turn` | `0.10` | How hard a homing rocket turns each tick. |
+| `sm_rlze_rocket_homing_range` | `1500.0` | Rockets only home on a target closer than this. |
+| `sm_rlze_rocket_homing_cone` | `40.0` | Rockets only home on a target within this many degrees of their flight path. |
 
 ### `redline_ze_combat.cfg`
 | ConVar | Default | Description |
@@ -165,6 +175,11 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_ladder_strafe` | `190.0` | Horizontal left/right speed while attached to ladders. |
 | `sm_rlze_ladder_brush_name` | `ladder` | Targetname of `func_brush` ladder volumes on ported maps that have no real `func_ladder` (e.g. metro). |
 | `sm_rlze_sniper_climb` | `1` | Enable **Zombie** Sniper melee wall-climb (Humans cannot climb). |
+| `sm_rlze_sniper_climb_cooldown` | `1.5` | Seconds between two wall-climb boosts. |
+| `sm_rlze_sniper_climb_max` | `3` | Wall-climb boosts before the Sniper must touch the ground again (`0` = no limit). |
+| `sm_rlze_sniper_climb_speed` | `480.0` | Upward speed of one wall-climb boost. |
+| `sm_rlze_soldier_air_control` | `0.5` | Survivor Soldier air control while rocket jumping (`1.0` = stock). |
+| `sm_rlze_demo_air_control` | `1.0` | Survivor Demoman air control while sticky jumping (`1.0` = stock). |
 | `sm_rlze_scout_speed_scale` | `0.85` | Speed multiplier for Human Scouts (`1.0` = stock). |
 | `sm_rlze_fon_boost_scale` | `0.55` | Scales the upward self-push from Force-of-Nature shots while airborne (`1.0` = stock). |
 | `sm_rlze_bow_explosion` | `1` | Human Huntsman / Fortified Compound arrows explode on impact. |
@@ -184,8 +199,10 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 ### `redline_ze_classes.cfg`
 | ConVar | Default | Description |
 |---|---:|---|
-| `sm_rlze_cloak_drain_rate` | `12.0` | Extra Spy cloak meter drained per second for both teams. |
+| `sm_rlze_cloak_time_scale` | `0.75` | How long Spy cloak lasts compared to stock, for both teams and every watch. |
 | `sm_rlze_personal_teleporters` | `1` | Restrict teleporter use to its living Human Engineer builder. |
+| `sm_rlze_building_passthrough` | `1` | Survivors walk through Engineer buildings they didn't build (the builder and Zombies still collide). |
+| `sm_rlze_nobuild_teleport_radius` | `192.0` | No buildings this close to a map teleport destination; one placed there is removed and refunded (`0` = off). |
 | `sm_rlze_leader_cooldown` | `8.0` | Seconds between Tactical Leader voice/beacon callouts. |
 | `sm_rlze_class_info` | `1` | Show the class info box the first time a player spawns as each class (per team, per map). |
 
@@ -228,6 +245,7 @@ The filename must match the map's canonical name (without `.bsp`). Each file use
     "stage_autowin"       "1"
     "extra_button_classes" "momentary_rot_button"
     "hurt_scale"          "3.0"
+    "homing_targets"      "st2_boss"
 
     "convars"
     {
@@ -237,7 +255,7 @@ The filename must match the map's canonical name (without `.bsp`). Each file use
 }
 ```
 
-`ignore_buttons` is a comma-separated list of targetnames excluded from Redline's glow and manual switch activation. `boss_counters` identifies named `math_counter` entities whose `OutValue` output supplies boss HP; `boss_breakables` identifies shootable breakables that should display that boss counter. `human_only_buttons` overrides `sm_rlze_zombie_buttons` for one map: `1` = Survivors only, `0` = Zombies can press buttons too; omit it to use the ConVar (both teams by default). `stage_autowin` can force the fallback on (`1`) or off (`0`); omit it to use the global `sm_rlze_stage_autowin` ConVar. `extra_button_classes` is a comma-separated list of more classnames (for example `momentary_rot_button`) that glow and are pressed by hitting them, like `func_button` and `func_rot_button`; omit it for just those two. `hurt_scale` multiplies the damage every `trigger_hurt` deals to players on this map (CS:S lasers and spikes are tuned for 100 HP players, not 300 HP Heavies or 9000 HP Zombies); omit it or use `1.0` for the map's own damage. Values inside `convars` are applied only for the current map and restored to their pre-profile values at map end. The infection setup ConVar is named `sm_rlze_setup_time` in the core plugin.
+`ignore_buttons` is a comma-separated list of targetnames excluded from Redline's glow and manual switch activation. `boss_counters` identifies named `math_counter` entities whose `OutValue` output supplies boss HP; `boss_breakables` identifies shootable breakables that should display that boss counter. `human_only_buttons` overrides `sm_rlze_zombie_buttons` for one map: `1` = Survivors only, `0` = Zombies can press buttons too; omit it to use the ConVar (both teams by default). `stage_autowin` can force the fallback on (`1`) or off (`0`); omit it to use the global `sm_rlze_stage_autowin` ConVar. `extra_button_classes` is a comma-separated list of more classnames (for example `momentary_rot_button`) that glow and are pressed by hitting them, like `func_button` and `func_rot_button`; omit it for just those two. `hurt_scale` multiplies the damage every `trigger_hurt` deals to players on this map (CS:S lasers and spikes are tuned for 100 HP players, not 300 HP Heavies or 9000 HP Zombies); omit it or use `1.0` for the map's own damage. `homing_targets` is a comma-separated list of targetnames (bosses, moving enemies) that Survivor Soldier rockets curve toward on this map; omit it for no homing. Values inside `convars` are applied only for the current map and restored to their pre-profile values at map end. The infection setup ConVar is named `sm_rlze_setup_time` in the core plugin.
 
 After editing the active map's profile, a config admin can run `sm_rlze_reloadprofile` to reload it without changing maps. The repository ships profiles for 22 ported maps in `addons/sourcemod/configs/redline_ze/maps/`.
 

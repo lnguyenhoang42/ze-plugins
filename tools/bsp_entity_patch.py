@@ -20,6 +20,10 @@ Patch format:
       "remove_outputs": ["final_nuke,Enable"],                        // drop outputs whose value contains any of these
       "replace_in_outputs": [["old text", "new text"]],               // text swap inside output values
       "set": {"StartDisabled": "1"}                                   // set (or add) keyvalues
+    },
+    {
+      "why": "a new entity (no 'match'); its targetname must not exist yet",
+      "add": {"classname": "trigger_push", "targetname": "rlze_new", "model": "*59", "origin": "0 0 0"}
     }
   ]
 }
@@ -70,7 +74,20 @@ def entity_matches(ent: porter.KVList, match: dict[str, str]) -> bool:
     return True
 
 
+def add_entity(entities: list[porter.KVList], edit: dict) -> list[str]:
+    new = {str(k): str(v) for k, v in (edit.get("add") or {}).items()}
+    if edit.get("match") or not new.get("classname") or not new.get("targetname"):
+        raise PatchError("an 'add' edit needs a classname and a targetname, and no 'match'")
+    name = new["targetname"].lower()
+    if any(porter.get_kv(ent, "targetname").lower() == name for ent in entities):
+        raise PatchError(f"an entity named {new['targetname']!r} already exists (already patched?)")
+    entities.append([(k, v) for k, v in new.items()])
+    return [f"  + added {new['classname']} {new['targetname']!r}"]
+
+
 def apply_edit(entities: list[porter.KVList], edit: dict) -> list[str]:
+    if "add" in edit:
+        return add_entity(entities, edit)
     match = edit.get("match") or {}
     if not match:
         raise PatchError("edit has no 'match'")

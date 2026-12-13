@@ -14,7 +14,7 @@ REPO = Path(__file__).resolve().parent.parent
 PROFILE_DIR = REPO / "addons/sourcemod/configs/redline_ze/maps"
 SCRIPTING = REPO / "addons/sourcemod/scripting"
 
-CSV_KEYS = {"ignore_buttons", "boss_counters", "boss_breakables"}
+CSV_KEYS = {"ignore_buttons", "boss_counters", "boss_breakables", "homing_targets"}
 INT_KEYS = {"stage_autowin": {-1, 0, 1}, "human_only_buttons": {-1, 0, 1}}
 BLOCK_KEYS = {"convars", "items"}
 CLASS_LIST_KEYS = {"extra_button_classes"}  # comma-separated entity classnames (not targetnames)

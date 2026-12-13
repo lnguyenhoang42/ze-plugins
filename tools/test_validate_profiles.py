@@ -89,6 +89,11 @@ class NewProfileKeyTests(unittest.TestCase):
             errs, _ = self.check(f'"hurt_scale" "{bad}"')
             self.assertTrue(any("number above 0" in e for e in errs), bad)
 
+    def test_homing_targets(self):
+        self.assertEqual(self.check('"homing_targets" "babyboss_hp, babyboss_hp2"'), ([], []))
+        errs, _ = self.check('"homing_targets" { "a" "b" }')
+        self.assertTrue(any("comma-separated" in e for e in errs))
+
 
 if __name__ == "__main__":
     unittest.main()

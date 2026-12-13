@@ -9,6 +9,7 @@ it has to unpack to the exact BSP the server runs (`tools/fastdl_sync.sh`, last 
 | --- | --- |
 | `ze_infected_tramway_v3_3_tf2` | Stops the "Reseting game" nuke that looped every round. Every round plays Easy. |
 | `ze_ffvii_mako_reactor_v5_3_tf2` | Beating Normal no longer moves the map to Hard; the win message no longer says so. |
+| `ze_mirrors_edge_reborn_v4_3_tf2` | Players can no longer stand on top of the zipline rope: a copy of the zipline's push trigger placed on the rope pushes them off it. |
 
 Why these maps broke: CS:S keeps `func_brush` entities (and their on/off state) across rounds,
 TF2 does not. Maps that store "which difficulty is next" in `func_brush` state therefore start

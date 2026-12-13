@@ -62,6 +62,12 @@ native void RLZE_SetRoundTime(int seconds);
 native void RLZE_InfectClient(int client, int attacker = 0, bool alpha = false);
 
 /**
+ * The Survivors beat the current stage: for the rest of the round nobody respawns (dead Zombies and
+ * Survivors wait for the next round), and the round is made to end shortly.
+ */
+native void RLZE_BlockRespawnsStageCleared();
+
+/**
  * Fired right after the initial Alpha Zombie wave is selected.
  */
 forward void RLZE_OnFirstInfection();
@@ -149,5 +155,6 @@ public void __pl_redline_ze_SetNTVOptional()
     MarkNativeAsOptional("RLZE_IsRoundActive");
     MarkNativeAsOptional("RLZE_SetRoundTime");
     MarkNativeAsOptional("RLZE_InfectClient");
+    MarkNativeAsOptional("RLZE_BlockRespawnsStageCleared");
 }
 #endif

@@ -1,0 +1,25 @@
+{
+  "map": "ze_mirrors_edge_reborn_v4_3_tf2",
+  "note": "The zipline (rope ropem1 -> ropem) is a sloped tube: a thin player-clip slab is the rope, a second slab ~85 units lower is the floor, and the unnamed trigger_push (hammerid 718, model *59) inside slides riders down. CS:S players can't get above the rope, but TF2 Soldiers, Demomen and Scouts jump onto the rope slab and stand there. The world brushes can't change without a recompile, so a copy of the zipline push volume is placed directly on top of the rope (shifted 78 units along the slab's normal, so it does not overlap the riders' tube) and pushes anyone standing on the rope sideways off it.",
+  "edits": [
+    {
+      "why": "sanity check: the zipline push trigger is where this patch expects it",
+      "match": {"classname": "trigger_push", "hammerid": "718", "model": "*59", "origin": "61.8 -3930.01 -948"},
+      "set": {"speed": "250"}
+    },
+    {
+      "why": "push players standing on top of the zipline rope off it",
+      "add": {
+        "classname": "trigger_push",
+        "targetname": "rlze_zipline_top_push",
+        "model": "*59",
+        "origin": "80 -3936.6 -872.4",
+        "pushdir": "0 70 0",
+        "speed": "450",
+        "spawnflags": "1",
+        "StartDisabled": "0",
+        "alternateticksfix": "0"
+      }
+    }
+  ]
+}

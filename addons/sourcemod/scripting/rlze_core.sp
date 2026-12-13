@@ -42,6 +42,10 @@ ConVar g_cvLastHumanUber;
 ConVar g_cvInfectStun;
 ConVar g_cvAlphaSpawnStun;
 ConVar g_cvStripSpawnRooms;
+ConVar g_cvInfectHitsDemo;
+ConVar g_cvInfectHitsSpy;
+ConVar g_cvClassChangeAlpha;
+ConVar g_cvClassChangeZombie;
 
 bool g_bLastHumanDone;
 
@@ -56,6 +60,10 @@ int   g_iRoundWinRef = INVALID_ENT_REFERENCE;
 // Round-end safety net: ForceTeamWin checks a moment later that the round really ended, and a
 // once-a-second check catches any team wipe no event reported (suicide, leaving, team switch...).
 bool   g_bAwaitingRoundEnd;
+
+// Stage beaten (rlze_mapbridge saw the map's stage-clear message): nobody respawns this round
+#define STAGE_CLEAR_END_DELAY 12.0
+bool   g_bRespawnBlocked;
 TFTeam g_tPendingWinTeam;
 
 // Outbreak countdown timer (kept so a round restart during setup can't start a second one)
@@ -131,6 +139,8 @@ bool g_bOutOfLives[MAXPLAYERS + 1];
 int  g_iLivesUsed[MAXPLAYERS + 1];
 int  g_iZombieMaxHP[MAXPLAYERS + 1];
 bool g_bWasHumanAtOutbreak[MAXPLAYERS + 1];
+int  g_iInfectHits[MAXPLAYERS + 1];      // Zombie Demoman / Spy melee hits this Survivor has taken
+float g_flClassChangeUntil[MAXPLAYERS + 1]; // a fresh Zombie may switch class in place until then (once)
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
@@ -141,6 +151,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
     CreateNative("RLZE_IsRoundActive", Native_IsRoundActive);
     CreateNative("RLZE_SetRoundTime", Native_SetRoundTime);
     CreateNative("RLZE_InfectClient", Native_InfectClient);
+    CreateNative("RLZE_BlockRespawnsStageCleared", Native_BlockRespawnsStageCleared);
 
     g_fwdFirstInfection = new GlobalForward("RLZE_OnFirstInfection", ET_Ignore);
     g_fwdPlayerInfected = new GlobalForward("RLZE_OnPlayerInfected", ET_Ignore, Param_Cell, Param_Cell, Param_Cell);
@@ -179,6 +190,12 @@ public void OnPluginStart()
     g_cvAlphaSpawnStun    = CreateConVar("sm_rlze_alpha_spawn_stun", "3.0", "Seconds Alpha Zombies are stunned and ubered after spawning, giving Survivors a head start (0 = off).", _, true, 0.0, true, 20.0);
     g_cvStripSpawnRooms   = CreateConVar("sm_rlze_strip_spawnrooms", "1", "At the outbreak, remove BLU respawn rooms / visualizers and disable every resupply cabinet so Survivors can't hide or refill.", _, true, 0.0, true, 1.0);
 
+    g_cvInfectHitsDemo    = CreateConVar("sm_rlze_infect_hits_demo", "2", "Melee hits from Zombie Demomen a Survivor takes before turning (every other Zombie class infects in one hit).", _, true, 1.0, true, 10.0);
+    g_cvInfectHitsSpy     = CreateConVar("sm_rlze_infect_hits_spy", "2", "Melee hits from Zombie Spies a Survivor takes before turning (a backstab always infects at once).", _, true, 1.0, true, 10.0);
+
+    g_cvClassChangeAlpha  = CreateConVar("sm_rlze_class_change_alpha", "20", "Seconds after spawning in which an Alpha Zombie can change class on the spot, once (0 = off).", _, true, 0.0, true, 60.0);
+    g_cvClassChangeZombie = CreateConVar("sm_rlze_class_change_zombie", "5", "Seconds after spawning or turning in which a regular Zombie can change class on the spot, once (0 = off).", _, true, 0.0, true, 60.0);
+
     AutoExecConfig(true, "redline_ze_core");
     UpdateMapEligibility();
     g_hCvarOriginals = new StringMap();
@@ -195,6 +212,8 @@ public void OnPluginStart()
 
     AddCommandListener(Command_JoinTeam, "jointeam");
     AddCommandListener(Command_JoinTeam, "autoteam");
+    AddCommandListener(Command_JoinClass, "joinclass");
+    AddCommandListener(Command_JoinClass, "join_class");
     AddCommandListener(Command_ZombieSuicide, "kill");
     AddCommandListener(Command_ZombieSuicide, "explode");
     AddCommandListener(Command_ZombieSuicide, "spectate");
@@ -265,6 +284,7 @@ public void OnMapStart()
     g_bRoundActive = false;
     g_bFirstInfectionDone = false;
     g_bAwaitingRoundEnd = false;
+    g_bRespawnBlocked = false;
     g_iMapRoundTime = 0;
     g_iRoundTimerRef = INVALID_ENT_REFERENCE;
     g_iHookedTimerRef = INVALID_ENT_REFERENCE;
@@ -483,6 +503,8 @@ void ResetClientState(int client)
     g_iLivesUsed[client] = 0;
     g_iZombieMaxHP[client] = 0;
     g_bWasHumanAtOutbreak[client] = false;
+    g_iInfectHits[client] = 0;
+    g_flClassChangeUntil[client] = 0.0;
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -495,6 +517,7 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
     g_bRoundActive = true;
     g_bFirstInfectionDone = false;
     g_bAwaitingRoundEnd = false;
+    g_bRespawnBlocked = false;
     g_bLastHumanDone = false;
     g_iSetupCountdown = g_cvSetupTime.IntValue;
     g_iWorldKillBurst = 0;
@@ -557,6 +580,7 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
     g_bRoundActive = false;
     g_bFirstInfectionDone = false;
     g_bAwaitingRoundEnd = false;
+    g_bRespawnBlocked = false;
 }
 
 public Action Timer_SetupCountdown(Handle timer)
@@ -714,6 +738,7 @@ void InfectPlayer(int victim, int attacker = 0, bool alpha = false, int humanSna
     g_bIsAlpha[victim] = alpha;
     g_bOutOfLives[victim] = false;
     g_iLivesUsed[victim] = 0;
+    g_iInfectHits[victim] = 0;
 
     int baseHP = alpha ? g_cvAlphaHP.IntValue : g_cvZombieHP.IntValue;
     if (alpha && humanSnapshot > 4)
@@ -761,6 +786,7 @@ void InfectPlayer(int victim, int attacker = 0, bool alpha = false, int humanSna
     SetEntProp(victim, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_PLAYER);
     RequestFrame(Frame_ApplyZombieLoadout, GetClientUserId(victim));
     RequestFrame(Frame_ApplyPlayerScale, GetClientUserId(victim));
+    OpenClassChangeWindow(victim);
 
     EmitSoundToAll("vo/nemesis.mp3", victim, SNDCHAN_VOICE, SNDLEVEL_SCREAMING);
     SendInfectionFade(victim);
@@ -786,9 +812,9 @@ void InfectPlayer(int victim, int attacker = 0, bool alpha = false, int humanSna
         RequestFrame(Frame_ApplyTurnStun, pack);
     }
 
-    if (attacker >= 1 && attacker <= MaxClients && IsClientInGame(attacker))
+    if (!alpha && attacker >= 1 && attacker <= MaxClients && attacker != victim && IsClientInGame(attacker))
     {
-        PrintToChatAll("%s \x07FF4040%N \x07EBEBEBinfected \x0766CCFF%N\x07EBEBEB!", RLZE_CHAT_TAG, attacker, victim);
+        SendInfectionKillFeed(victim, attacker);
     }
 
     FireInfectedForward(victim, attacker, alpha);
@@ -797,6 +823,119 @@ void InfectPlayer(int victim, int attacker = 0, bool alpha = false, int humanSna
     {
         RequestFrame(Frame_CheckWinConditions);
     }
+}
+
+// Infections show in the kill feed (as "Zombie killed Survivor" with the Zombie's melee icon) instead of
+// a chat line, which flooded chat. The event goes to clients only: plugins never see it as a death.
+void SendInfectionKillFeed(int victim, int attacker)
+{
+    Event feed = CreateEvent("player_death", true);
+    if (feed == null)
+    {
+        return;
+    }
+
+    char icon[BUF_SMALL] = "skull";
+    int melee = GetPlayerWeaponSlot(attacker, TFWeaponSlot_Melee);
+    if (melee > MaxClients && IsValidEntity(melee))
+    {
+        char cls[BUF_MED];
+        GetEntityClassname(melee, cls, sizeof(cls));
+        if (StrContains(cls, "tf_weapon_", false) == 0)
+        {
+            strcopy(icon, sizeof(icon), cls[10]);
+        }
+    }
+
+    feed.SetInt("userid", GetClientUserId(victim));
+    feed.SetInt("victim_entindex", victim);
+    feed.SetInt("attacker", GetClientUserId(attacker));
+    feed.SetInt("inflictor_entindex", attacker);
+    feed.SetString("weapon", icon);
+    feed.SetString("weapon_logclassname", icon);
+
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (IsClientInGame(i) && !IsFakeClient(i))
+        {
+            feed.FireToClient(i);
+        }
+    }
+    feed.Cancel();
+}
+
+// ========================================================================
+// Zombie class change window: a Zombie that just spawned or turned with a class it doesn't want can
+// switch once, on the spot (no trip back to spawn, no life lost), for a few seconds.
+// ========================================================================
+
+void OpenClassChangeWindow(int client)
+{
+    float secs = g_bIsAlpha[client] ? g_cvClassChangeAlpha.FloatValue : g_cvClassChangeZombie.FloatValue;
+    g_flClassChangeUntil[client] = (secs > 0.0) ? GetGameTime() + secs : 0.0;
+    if (secs > 0.0 && !IsFakeClient(client))
+    {
+        PrintHintText(client, "You can change class for %.0f seconds (once).", secs);
+    }
+}
+
+public Action Command_JoinClass(int client, const char[] command, int argc)
+{
+    if (!IsModEnabled() || !g_bRoundActive || client <= 0 || !IsClientInGame(client) || argc < 1
+        || !IsPlayerAlive(client) || !g_bIsZombie[client] || TF2_GetClientTeam(client) != TFTeam_Red
+        || GetGameTime() > g_flClassChangeUntil[client])
+    {
+        return Plugin_Continue; // stock TF2: the new class applies on the next respawn
+    }
+
+    char arg[BUF_SMALL];
+    GetCmdArg(1, arg, sizeof(arg));
+    TFClassType wanted = TF2_GetClass(arg);
+    if (wanted == TFClass_Unknown || wanted == TF2_GetPlayerClass(client))
+    {
+        return Plugin_Continue;
+    }
+
+    g_flClassChangeUntil[client] = 0.0; // once per spawn
+
+    // Keep the share of health they had, so switching class is no free heal
+    float frac = 1.0;
+    if (g_iZombieMaxHP[client] > 0)
+    {
+        frac = float(GetClientHealth(client)) / float(g_iZombieMaxHP[client]);
+        if (frac > 1.0)
+        {
+            frac = 1.0;
+        }
+    }
+
+    TF2_SetPlayerClass(client, wanted, true, true);
+    TF2_RegeneratePlayer(client);
+
+    DataPack pack = new DataPack();
+    pack.WriteCell(GetClientUserId(client));
+    pack.WriteFloat(frac);
+    RequestFrame(Frame_FinishZombieClassChange, pack);
+    return Plugin_Handled;
+}
+
+public void Frame_FinishZombieClassChange(DataPack pack)
+{
+    pack.Reset();
+    int userid = pack.ReadCell();
+    float frac = pack.ReadFloat();
+    delete pack;
+
+    int client = GetClientOfUserId(userid);
+    if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client) || !g_bIsZombie[client])
+    {
+        return;
+    }
+
+    Frame_ApplyZombieLoadout(userid);
+    ApplyPlayerScale(client);
+    int hp = RoundToCeil(float(g_iZombieMaxHP[client]) * frac);
+    SetEntityHealth(client, (hp < 1) ? 1 : hp);
 }
 
 public void Frame_ApplyTurnStun(DataPack pack)
@@ -1209,14 +1348,40 @@ public Action OnClientTakeDamage(int victim, int &attacker, int &inflictor, floa
         return Plugin_Changed;
     }
 
-    if (RoundToCeil(damage) >= GetClientHealth(victim))
+    // Otakutf style: one Zombie melee hit turns a Survivor, whatever their health (eating or being
+    // healed can't out-heal a Zombie). Zombie Demomen and Spies need a few hits instead, counted per
+    // Survivor; their hits still deal (capped) damage, and a hit that would kill infects too.
+    int hitsNeeded = GetInfectHitsNeeded(TF2_GetPlayerClass(attacker), damagecustom);
+    if (hitsNeeded > 1)
+    {
+        g_iInfectHits[victim]++;
+    }
+    if (hitsNeeded <= 1 || g_iInfectHits[victim] >= hitsNeeded
+        || RoundToCeil(damage) >= GetClientHealth(victim))
     {
         damage = 0.0;
         InfectPlayer(victim, attacker, false);
         return Plugin_Handled;
     }
 
+    PrintCenterText(victim, "Zombie hit! %d more and you turn.", hitsNeeded - g_iInfectHits[victim]);
     return result;
+}
+
+int GetInfectHitsNeeded(TFClassType zombieClass, int damagecustom)
+{
+    switch (zombieClass)
+    {
+        case TFClass_DemoMan:
+        {
+            return g_cvInfectHitsDemo.IntValue;
+        }
+        case TFClass_Spy:
+        {
+            return (damagecustom == TF_CUSTOM_BACKSTAB) ? 1 : g_cvInfectHitsSpy.IntValue;
+        }
+    }
+    return 1;
 }
 
 // Taunt kills that should kill outright. The Soldier Kamikaze (TF_CUSTOM_TAUNT_GRENADE) is left out on
@@ -1323,6 +1488,7 @@ public void Frame_HandlePlayerSpawn(int userid)
                 }
                 RequestFrame(Frame_ApplyZombieLoadout, userid);
                 ApplyPlayerScale(client);
+                OpenClassChangeWindow(client);
             }
             return;
         }
@@ -1348,6 +1514,7 @@ void ResetHumanVitals(int client)
     g_bIsZombie[client] = false;
     g_bIsAlpha[client] = false;
     g_iZombieMaxHP[client] = 0;
+    g_iInfectHits[client] = 0;
 
     TF2_RegeneratePlayer(client);
     SetEntityHealth(client, GetClassBaseMaxHealth(TF2_GetPlayerClass(client)));
@@ -1421,6 +1588,14 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 
     if ((event.GetInt("death_flags") & TF_DEATHFLAG_DEADRINGER) != 0)
     {
+        return;
+    }
+
+    // Stage already beaten: whoever dies now sits out until the next round
+    if (g_bRespawnBlocked)
+    {
+        SitOutRestOfRound(victim);
+        RequestFrame(Frame_CheckWinConditions);
         return;
     }
 
@@ -1577,6 +1752,50 @@ public Action Timer_RespawnDuringSetup(Handle timer, int userid)
     g_iZombieMaxHP[client] = 0;
     TF2_RespawnPlayer(client);
     return Plugin_Stop;
+}
+
+void SitOutRestOfRound(int client)
+{
+    g_bOutOfLives[client] = true;
+    RequestFrame(Frame_MoveEliminatedZombieToSpec, GetClientUserId(client));
+    PrintToChat(client, "%s \x0766CCFFThe stage is cleared: \x07EBEBEBno respawns until the next round.", RLZE_CHAT_TAG);
+}
+
+// The stage-clear win normally ends the round within seconds. If it somehow doesn't (the map undid it,
+// the win entity failed...), end it here so a round with no respawns can never run on with nobody left.
+public Action Timer_StageClearedEndRound(Handle timer)
+{
+    if (g_bRespawnBlocked && g_bRoundActive && g_bFirstInfectionDone
+        && GameRules_GetRoundState() == RoundState_RoundRunning)
+    {
+        ForceTeamWin(TFTeam_Blue, "stage cleared, round did not end on its own");
+    }
+    return Plugin_Stop;
+}
+
+public int Native_BlockRespawnsStageCleared(Handle plugin, int numParams)
+{
+    if (!IsModEnabled() || !g_bRoundActive || !g_bFirstInfectionDone || g_bRespawnBlocked)
+    {
+        return 0;
+    }
+
+    g_bRespawnBlocked = true;
+    LogMessage("Stage cleared: respawns blocked for the rest of the round.");
+
+    // Players already dead and waiting to respawn sit out too
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (IsClientInGame(i) && !IsPlayerAlive(i) && !g_bOutOfLives[i]
+            && (TF2_GetClientTeam(i) == TFTeam_Red || TF2_GetClientTeam(i) == TFTeam_Blue))
+        {
+            SitOutRestOfRound(i);
+        }
+    }
+
+    CreateTimer(STAGE_CLEAR_END_DELAY, Timer_StageClearedEndRound, _, TIMER_FLAG_NO_MAPCHANGE);
+    RequestFrame(Frame_CheckWinConditions);
+    return 0;
 }
 
 public void Frame_MoveEliminatedZombieToSpec(int userid)
