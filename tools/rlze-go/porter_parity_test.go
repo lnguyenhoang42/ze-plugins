@@ -147,28 +147,28 @@ func buildFixtureMap(t *testing.T, bspPath, assetDir string) {
 	copy(mdl[360:], "models/props/fixture/")
 
 	pak := buildPak(t, map[string][]byte{
-		"materials/maps/fixture/c0_0_0.vtf":           []byte("cubemap-ldr"),
-		"materials/maps/fixture/c0_0_0.hdr.vtf":       []byte("cubemap-hdr"),
-		"maps/fixture_particles.txt":                  []byte("particles"),
-		"scripts/soundscapes_fixture.txt":             []byte("soundscapes"),
-		"materials/fixture/packed.vmt":                []byte("\"VertexLitGeneric\"\n{\n\"$basetexture\" \"fixture/packed\"\n\"include\" \"fixture/inc.vmt\"\n}\n"),
-		"models/props/fixture/thing.mdl":              mdl,
-		"docs/README-keep-me.txt":                     []byte("keep"),
+		"materials/maps/fixture/c0_0_0.vtf":     []byte("cubemap-ldr"),
+		"materials/maps/fixture/c0_0_0.hdr.vtf": []byte("cubemap-hdr"),
+		"maps/fixture_particles.txt":            []byte("particles"),
+		"scripts/soundscapes_fixture.txt":       []byte("soundscapes"),
+		"materials/fixture/packed.vmt":          []byte("\"VertexLitGeneric\"\n{\n\"$basetexture\" \"fixture/packed\"\n\"include\" \"fixture/inc.vmt\"\n}\n"),
+		"models/props/fixture/thing.mdl":        mdl,
+		"docs/README-keep-me.txt":               []byte("keep"),
 	})
 
 	// cs_ / hl2-style asset folder the porter can pack from.
 	assets := map[string][]byte{
-		"materials/sprites/glow01.vmt":            []byte("\"SpriteCard\"\n{\n\"$basetexture\" \"sprites/glow01\"\n}\n"),
-		"materials/sprites/glow01.vtf":            []byte("glow-vtf"),
-		"materials/fixture/packed.vtf":            []byte("packed-vtf"),
-		"materials/fixture/inc.vmt":               []byte("\"VertexLitGeneric\"\n{\n\"$basetexture\" \"fixture/inc\"\n}\n"),
-		"materials/fixture/inc.vtf":               []byte("inc-vtf"),
+		"materials/sprites/glow01.vmt":                []byte("\"SpriteCard\"\n{\n\"$basetexture\" \"sprites/glow01\"\n}\n"),
+		"materials/sprites/glow01.vtf":                []byte("glow-vtf"),
+		"materials/fixture/packed.vtf":                []byte("packed-vtf"),
+		"materials/fixture/inc.vmt":                   []byte("\"VertexLitGeneric\"\n{\n\"$basetexture\" \"fixture/inc\"\n}\n"),
+		"materials/fixture/inc.vtf":                   []byte("inc-vtf"),
 		"materials/models/props/fixture/thingmat.vmt": []byte("\"VertexLitGeneric\"\n{\n\"$basetexture\" \"fixture/packed\"\n}\n"),
-		"models/props/fixture/thing.vvd":          []byte("vvd"),
-		"models/props/fixture/thing.dx90.vtx":     []byte("vtx90"),
-		"models/props/fixture/thing.dx80.vtx":     []byte("vtx80"),
-		"models/props/fixture/thing.sw.vtx":       []byte("vt xsw"),
-		"models/props/fixture/thing.phy":          []byte("phy"),
+		"models/props/fixture/thing.vvd":              []byte("vvd"),
+		"models/props/fixture/thing.dx90.vtx":         []byte("vtx90"),
+		"models/props/fixture/thing.dx80.vtx":         []byte("vtx80"),
+		"models/props/fixture/thing.sw.vtx":           []byte("vt xsw"),
+		"models/props/fixture/thing.phy":              []byte("phy"),
 	}
 	for name, data := range assets {
 		full := filepath.Join(assetDir, filepath.FromSlash(name))
@@ -188,9 +188,9 @@ func buildFixtureMap(t *testing.T, bspPath, assetDir string) {
 	gameLump := make([]byte, 4+16+len(sprp))
 	binaryPut(gameLump[0:], 1)
 	copy(gameLump[4:], "sprp")
-	binaryPutU16(gameLump[4+4:], 0)                        // flags: not compressed
-	binaryPut(gameLump[4+8:], uint32(0))                   // patched once the offset is known
-	binaryPut(gameLump[4+12:], uint32(len(sprp)))          // length
+	binaryPutU16(gameLump[4+4:], 0)               // flags: not compressed
+	binaryPut(gameLump[4+8:], uint32(0))          // patched once the offset is known
+	binaryPut(gameLump[4+12:], uint32(len(sprp))) // length
 	copy(gameLump[4+16:], sprp)
 
 	lumps := make([][]byte, 64)

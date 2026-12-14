@@ -48,7 +48,10 @@ def missing_materials(mats, have, sky_pairs):
 
 
 def main():
-    import vpk
+    try:
+        import vpk
+    except ImportError:
+        vpk = None
     ap = argparse.ArgumentParser()
     ap.add_argument("bsp", type=Path)
     ap.add_argument("--tf2", type=Path, required=True, help="tf2server root (contains tf/ and hl2/)")
@@ -65,11 +68,12 @@ def main():
         print("pak read failed:", e)
 
     idx = set()
-    for d in (a.tf2 / "tf", a.tf2 / "hl2"):
-        for f in sorted(d.glob("*_dir.vpk")):
-            idx |= {norm(p) for p in vpk.open(str(f))}
+    if vpk is not None:
+        for d in (a.tf2 / "tf", a.tf2 / "hl2"):
+            for f in sorted(d.glob("*_dir.vpk")):
+                idx |= {norm(p) for p in vpk.open(str(f))}
     css = set()
-    if a.css_vpk:
+    if a.css_vpk and vpk is not None:
         css = {norm(p) for p in vpk.open(str(a.css_vpk))}
 
     def have(p):
