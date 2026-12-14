@@ -27,8 +27,8 @@ public Plugin myinfo =
 //
 // A player types !suggest <idea> or !bug <what went wrong>. The text is cleaned (control characters
 // removed, trimmed to sm_rlze_feedback_max_length bytes without splitting a UTF-8 character) and stored
-// with the player's name, SteamID, map, round number, time into the round, team, class and (for bugs)
-// position. Every submission is appended to logs/rlze_feedback.log on the server.
+// with the player's name, SteamID, map, round number, time into the round, team, class, loadout and
+// (for bugs) position. Every submission is appended to logs/rlze_feedback.log on the server.
 //
 // When the REST in Pawn extension (rip.ext) is installed AND configs/redline_ze/feedback.cfg holds a
 // Discord webhook URL, the submission is also posted to that Discord channel as an embed. The webhook
@@ -47,6 +47,7 @@ public Plugin myinfo =
 #define KIND_TEST    2
 
 #define WEBHOOK_LEN  512
+#define LOADOUT_LEN  512
 #define TEXT_MAX     1000
 #define TEXT_BUF     (TEXT_MAX + 1)
 #define ESCAPED_BUF  (TEXT_MAX * 4 + 1)
@@ -396,6 +397,80 @@ void GetTeamText(int client, char[] buffer, int maxlen)
     FormatEx(buffer, maxlen, "%s, %s (%s)", teamName, g_sClassName[cls], IsPlayerAlive(client) ? g_sLife[1] : g_sLife[0]);
 }
 
+void AppendLoadoutItem(char[] buffer, int maxlen, const char[] label, int entity)
+{
+    if (entity <= MaxClients || !IsValidEntity(entity) || strlen(buffer) >= maxlen - 1)
+    {
+        return;
+    }
+
+    char classname[BUF_MED];
+    if (!GetEntityClassname(entity, classname, sizeof(classname)))
+    {
+        return;
+    }
+
+    char item[BUF_LARGE];
+    if (HasEntProp(entity, Prop_Send, "m_iItemDefinitionIndex"))
+    {
+        FormatEx(item, sizeof(item), "%s=%s#%d", label, classname, GetEntProp(entity, Prop_Send, "m_iItemDefinitionIndex"));
+    }
+    else
+    {
+        FormatEx(item, sizeof(item), "%s=%s", label, classname);
+    }
+
+    int length = strlen(buffer);
+    if (length > 0)
+    {
+        if (length + 2 >= maxlen)
+        {
+            return;
+        }
+        StrCat(buffer, maxlen, ", ");
+        length += 2;
+    }
+    if (length < maxlen - 1)
+    {
+        StrCat(buffer, maxlen, item);
+    }
+}
+
+void GetLoadoutText(int client, char[] buffer, int maxlen)
+{
+    static const char slotNames[8][] =
+    {
+        "Primary", "Secondary", "Melee", "Building", "PDA", "PDA2", "Slot6", "Slot7"
+    };
+
+    buffer[0] = '\0';
+    for (int slot = 0; slot < sizeof(slotNames); slot++)
+    {
+        int weapon = GetPlayerWeaponSlot(client, slot);
+        AppendLoadoutItem(buffer, maxlen, slotNames[slot], weapon);
+    }
+
+    int wearable = -1;
+    while ((wearable = FindEntityByClassname(wearable, "tf_wearable*")) != -1)
+    {
+        if (IsValidEntity(wearable)
+            && HasEntProp(wearable, Prop_Send, "m_hOwnerEntity")
+            && GetEntPropEnt(wearable, Prop_Send, "m_hOwnerEntity") == client)
+        {
+            AppendLoadoutItem(buffer, maxlen, "Wearable", wearable);
+            if (strlen(buffer) >= maxlen - 1)
+            {
+                break;
+            }
+        }
+    }
+
+    if (buffer[0] == '\0')
+    {
+        strcopy(buffer, maxlen, "none found");
+    }
+}
+
 int CountHumans()
 {
     int n;
@@ -429,6 +504,8 @@ void WriteLocalLog(int client, int kind, const char[] text)
     GetRoundText(round, sizeof(round));
     char team[BUF_MED];
     GetTeamText(client, team, sizeof(team));
+    char loadout[LOADOUT_LEN];
+    GetLoadoutText(client, loadout, sizeof(loadout));
 
     char pos[BUF_MED];
     pos[0] = '\0';
@@ -444,7 +521,7 @@ void WriteLocalLog(int client, int kind, const char[] text)
     GetClientName(client, name, sizeof(name));
     CleanText(name);
 
-    LogToFileEx(g_sLogPath, "[%s] %s <%s> | %s | round %s | %s%s | %s", g_sKindTag[kind], name, auth, map, round, team, pos, text);
+    LogToFileEx(g_sLogPath, "[%s] %s <%s> | %s | round %s | %s | loadout %s%s | %s", g_sKindTag[kind], name, auth, map, round, team, loadout, pos, text);
 }
 
 // ------------------------------------------------------------------------
@@ -500,6 +577,10 @@ void SendToDiscord(int client, int kind, const char[] text)
     {
         GetTeamText(client, value, sizeof(value));
         AddField(fields, "Team", value, true);
+
+        char loadout[LOADOUT_LEN];
+        GetLoadoutText(client, loadout, sizeof(loadout));
+        AddField(fields, "Loadout (class names and item IDs)", loadout, false);
     }
 
     FormatEx(value, sizeof(value), "%d / %d", CountHumans(), MaxClients);
