@@ -196,14 +196,26 @@ func writePak(p *pakEntries) ([]byte, error) {
 
 // listPackedCfgs returns .cfg names inside the map pak, in zip order.
 func listPackedCfgs(rawPak []byte) []string {
-	p, err := readPak(rawPak)
+	if len(rawPak) == 0 {
+		return make([]string, 0, 2)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(rawPak), int64(len(rawPak)))
 	if err != nil {
 		return nil
 	}
 	out := make([]string, 0, 2)
-	for _, n := range p.order {
-		if strings.HasSuffix(strings.ToLower(n), ".cfg") {
-			out = append(out, n)
+	seen := make(map[string]struct{}, len(zr.File))
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		name := normAssetPath(f.Name)
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		if strings.HasSuffix(strings.ToLower(name), ".cfg") {
+			out = append(out, name)
 		}
 	}
 	return out
