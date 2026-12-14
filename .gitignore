@@ -33,3 +33,4 @@ addons/sourcemod/configs/redline_ze/feedback.cfg
 # Go tooling (tools/rlze-go) build output
 tools/rlze-go/rlze
 tools/rlze-go/rlze.exe
+tools/rlze-go/rlze-go.exe

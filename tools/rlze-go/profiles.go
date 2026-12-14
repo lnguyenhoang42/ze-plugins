@@ -1,9 +1,6 @@
 // profiles.go - Go port of tools/validate_profiles.py.
 //
-// CI mode (no BSPs) is fully ported. The --maps-dir mode is not: it needs the
-// BSP entity-lump reader (and therefore Valve LZMA), which belongs with the
-// phase-3 audit-extractor port, not here. cmdValidateProfiles refuses the flag
-// loudly instead of silently skipping the check.
+// CI mode (no BSPs) and --maps-dir entity-name validation are fully ported.
 package main
 
 import (
@@ -534,13 +531,6 @@ func cmdValidateProfiles(args []string) int {
 		profiles = append(profiles, args[i])
 	}
 
-	if mapsDir != "" {
-		fmt.Fprintln(os.Stderr,
-			"rlze validate-profiles: --maps-dir (entity names from the BSP) is not part of this port yet;\n"+
-				"run tools/validate_profiles.py --maps-dir for the VPS check.")
-		return 2
-	}
-
 	files := profiles
 	if len(files) == 0 {
 		files, err = filepath.Glob(filepath.Join(repo, "addons", "sourcemod", "configs", "redline_ze", "maps", "*.cfg"))
@@ -563,7 +553,35 @@ func cmdValidateProfiles(args []string) int {
 			fmt.Fprintf(os.Stderr, "rlze: %v\n", statErr)
 			return 2
 		}
-		errs, warns := checkProfile(f, known, nil)
+		var bspNames map[string]bool
+		if mapsDir != "" {
+			bspPath := filepath.Join(mapsDir, strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))+".bsp")
+			if _, statErr := os.Stat(bspPath); statErr == nil {
+				bsp, parseErr := parseBSPFile(bspPath)
+				if parseErr != nil {
+					fmt.Fprintf(os.Stderr, "%s: parse error: %v\n", filepath.Base(f), parseErr)
+					nErr++
+					continue
+				}
+				raw, lumpErr := bsp.readLumpUncompressed(lumpEntities)
+				if lumpErr != nil {
+					fmt.Fprintf(os.Stderr, "%s: parse error: %v\n", filepath.Base(f), lumpErr)
+					nErr++
+					continue
+				}
+				entities := parseEntities(raw)
+				bspNames = make(map[string]bool)
+				for _, ent := range entities {
+					if target := strings.ToLower(getKV(ent, "targetname")); target != "" {
+						bspNames[target] = true
+					}
+				}
+			} else {
+				fmt.Printf("%s: WARN  no %s in %s, entity names not checked\n",
+					filepath.Base(f), filepath.Base(strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))+".bsp"), mapsDir)
+			}
+		}
+		errs, warns := checkProfile(f, known, bspNames)
 		for _, line := range errs {
 			fmt.Println(line)
 		}
