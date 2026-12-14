@@ -31,6 +31,7 @@ ConVar g_cvBackstabDamage;
 ConVar g_cvTauntInstakill;
 ConVar g_cvWorldWipeWin;
 ConVar g_cvZombieHeavyFood;
+ConVar g_cvZombieVoodooSouls;
 ConVar g_cvZmMode;
 ConVar g_cvZmRoundTime;
 ConVar g_cvZmZombieLives;
@@ -157,6 +158,20 @@ float g_flTurnStunUntil[MAXPLAYERS + 1];    // the turn / Alpha spawn stun runs 
 bool  g_bTurnStunAlpha[MAXPLAYERS + 1];
 bool  g_bAdminSlain[MAXPLAYERS + 1];        // the next death is an admin slay: no life used, not a map kill
 
+static const char g_sZombieSoulModels[][] =
+{
+    "",
+    "models/player/items/scout/scout_zombie.mdl",
+    "models/player/items/sniper/sniper_zombie.mdl",
+    "models/player/items/soldier/soldier_zombie.mdl",
+    "models/player/items/demo/demo_zombie.mdl",
+    "models/player/items/medic/medic_zombie.mdl",
+    "models/player/items/heavy/heavy_zombie.mdl",
+    "models/player/items/pyro/pyro_zombie.mdl",
+    "models/player/items/spy/spy_zombie.mdl",
+    "models/player/items/engineer/engineer_zombie.mdl"
+};
+
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
     g_bLateLoad = late;
@@ -201,6 +216,7 @@ public void OnPluginStart()
     g_cvZmRoundTime       = CreateConVar("sm_rlze_zm_roundtime", "240", "Fallback round time in seconds in ZM mode if the map omits roundtime_new.", _, true, 60.0, true, 7200.0);
     g_cvZmZombieLives     = CreateConVar("sm_rlze_zm_zombie_lives", "0", "Max lives per round for every Zombie in ZM mode (0 = infinite).", _, true, 0.0, true, 20.0);
     g_cvZombieHeavyFood   = CreateConVar("sm_rlze_zombie_heavy_food", "1", "Zombie Heavies keep their lunchbox secondary (Sandvich, Dalokohs, Steak...).", _, true, 0.0, true, 1.0);
+    g_cvZombieVoodooSouls = CreateConVar("sm_rlze_zombie_voodoo_souls", "1", "Give Zombies their class-specific Voodoo-Cursed Soul appearance.", _, true, 0.0, true, 1.0);
 
     g_cvBlockZombieSuicide = CreateConVar("sm_rlze_block_zombie_suicide", "1", "After the outbreak, block kill / explode / spectate for Zombies (0 = off, 1 = Alpha Zombies only, 2 = all Zombies).", _, true, 0.0, true, 2.0);
     g_cvAlphaReplace      = CreateConVar("sm_rlze_alpha_replace", "1", "If the last Zombie leaves (disconnect / spectate) a random Survivor becomes a new Alpha instead of handing the Survivors the round.", _, true, 0.0, true, 1.0);
@@ -339,6 +355,7 @@ public void OnMapStart()
     {
         PrecacheScriptSound(outbreakSnd);
     }
+    PrecacheZombieSoulModels();
 
     CreateTimer(1.0, Timer_WinConditionWatchdog, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
     CreateTimer(0.25, Timer_PlayerScaleClamp, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
@@ -1158,6 +1175,7 @@ public void Frame_ApplyZombieLoadout(int userid)
     }
 
     SetEntProp(client, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_PLAYER);
+    ApplyZombieSoulModel(client);
 
     // Find the Spy's actual invisibility weapon slot rather than assuming a
     // loadout-slot alias. Keep Stock Invis Watch / Dead Ringer, but not C&D (60).
@@ -1229,6 +1247,30 @@ public void Frame_ApplyZombieLoadout(int userid)
         g_iZombieMaxHP[client] = g_cvZombieHP.IntValue;
     }
     SetEntityHealth(client, g_iZombieMaxHP[client]);
+}
+
+void PrecacheZombieSoulModels()
+{
+    for (int i = 1; i < sizeof(g_sZombieSoulModels); i++)
+    {
+        PrecacheModel(g_sZombieSoulModels[i], true);
+    }
+}
+
+void ApplyZombieSoulModel(int client)
+{
+    if (g_cvZombieVoodooSouls == null || !g_cvZombieVoodooSouls.BoolValue)
+    {
+        return;
+    }
+
+    int playerClass = view_as<int>(TF2_GetPlayerClass(client));
+    if (playerClass <= view_as<int>(TFClass_Unknown) || playerClass >= sizeof(g_sZombieSoulModels))
+    {
+        return;
+    }
+
+    SetEntityModel(client, g_sZombieSoulModels[playerClass]);
 }
 
 void StripZombieWearableShields(int client)
