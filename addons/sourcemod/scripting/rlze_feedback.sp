@@ -84,6 +84,25 @@ ArrayList g_hSendQueue;      // DataPacks: webhook index, callback value, JSONOb
 Handle    g_hSendTimer;
 float     g_flNextSend;      // engine time the next post may go out
 
+// rip.ext is optional (required = 0 above), but SourceMod still refuses to load a plugin whose natives
+// are unbound unless they are marked optional, so without this the whole plugin (local log included)
+// failed to load when the extension was missing. Every rip.ext native this file calls is listed here;
+// g_bHttp keeps them from being called when the extension is absent.
+public void __ext_rip_SetNTVOptional()
+{
+    MarkNativeAsOptional("HTTPRequest.HTTPRequest");
+    MarkNativeAsOptional("HTTPRequest.Post");
+    MarkNativeAsOptional("HTTPRequest.Timeout.set");
+    MarkNativeAsOptional("HTTPResponse.Status.get");
+    MarkNativeAsOptional("JSONArray.JSONArray");
+    MarkNativeAsOptional("JSONArray.Push");
+    MarkNativeAsOptional("JSONObject.JSONObject");
+    MarkNativeAsOptional("JSONObject.Set");
+    MarkNativeAsOptional("JSONObject.SetBool");
+    MarkNativeAsOptional("JSONObject.SetInt");
+    MarkNativeAsOptional("JSONObject.SetString");
+}
+
 public void OnPluginStart()
 {
     g_cvEnabled   = CreateConVar("sm_rlze_feedback", "1", "Allow players to send !suggest / !bug feedback.", _, true, 0.0, true, 1.0);
@@ -172,6 +191,15 @@ void LoadWebhooks()
     }
 }
 
+// Only Discord's own webhook hosts: feedback (names, SteamIDs, text) must not go anywhere else
+static const char g_sWebhookPrefixes[][] =
+{
+    "https://discord.com/api/webhooks/",
+    "https://ptb.discord.com/api/webhooks/",
+    "https://canary.discord.com/api/webhooks/",
+    "https://discordapp.com/api/webhooks/"
+};
+
 // The URL itself is never printed: it is a secret
 bool IsWebhookUrl(const char[] url, const char[] key)
 {
@@ -179,7 +207,16 @@ bool IsWebhookUrl(const char[] url, const char[] key)
     {
         return false;
     }
-    if (StrContains(url, "https://") != 0 || StrContains(url, "/api/webhooks/") == -1)
+    bool known = false;
+    for (int i = 0; i < sizeof(g_sWebhookPrefixes); i++)
+    {
+        if (strncmp(url, g_sWebhookPrefixes[i], strlen(g_sWebhookPrefixes[i]), false) == 0)
+        {
+            known = true;
+            break;
+        }
+    }
+    if (!known)
     {
         LogError("\"%s\" in configs/redline_ze/feedback.cfg is not a Discord webhook URL (it should start with https://discord.com/api/webhooks/). Ignored.", key);
         return false;
@@ -670,7 +707,7 @@ public void OnWebhookDone(HTTPResponse response, any value, const char[] error)
             FormatEx(msg, sizeof(msg), "[Redline] Test message failed (HTTP %d). See the SourceMod error log for details.", view_as<int>(status));
         }
 
-        if (client > 0)
+        if (client > 0 && IsClientInGame(client))
         {
             PrintToChat(client, "%s", msg);
             PrintToConsole(client, "%s", msg);
@@ -699,13 +736,33 @@ public void OnWebhookDone(HTTPResponse response, any value, const char[] error)
 // Text helpers
 // ------------------------------------------------------------------------
 
-// Control characters (newlines, tabs, colour codes) become spaces, runs of spaces collapse, ends are trimmed
+// Invisible / direction-changing Unicode (zero-width spaces and joiners, LRM / RLM, bidi embeddings and
+// overrides like U+202E, bidi isolates): they can reverse or hide text in the log and on Discord
+bool IsInvisibleFormatChar(const char[] text, int i)
+{
+    if ((text[i] & 0xFF) != 0xE2 || text[i + 1] == '\0' || text[i + 2] == '\0')
+    {
+        return false;
+    }
+    int b1 = text[i + 1] & 0xFF;
+    int b2 = text[i + 2] & 0xFF;
+    return (b1 == 0x80 && ((b2 >= 0x8B && b2 <= 0x8F) || (b2 >= 0xAA && b2 <= 0xAE)))  // U+200B-200F, U+202A-202E
+        || (b1 == 0x81 && (b2 == 0xA0 || (b2 >= 0xA6 && b2 <= 0xA9)));                 // U+2060, U+2066-2069
+}
+
+// Control characters (newlines, tabs, colour codes) become spaces, invisible / bidi Unicode is dropped,
+// runs of spaces collapse, ends are trimmed
 void CleanText(char[] text)
 {
     int o = 0;
     bool lastSpace = true;
     for (int i = 0; text[i] != '\0'; i++)
     {
+        if (IsInvisibleFormatChar(text, i))
+        {
+            i += 2;
+            continue;
+        }
         int c = text[i] & 0xFF;
         if (c < 0x20 || c == 0x7F)
         {
@@ -746,7 +803,8 @@ bool TrimUtf8(char[] text, int maxBytes)
     return true;
 }
 
-// Escapes Discord markdown so player text shows as typed, and breaks up @mentions with a zero-width space
+// Escapes Discord markdown so player text shows as typed, and breaks up @mentions and links (":" before
+// "//") with a zero-width space, so a player can't post a clickable link into the team's channel
 void EscapeDiscord(const char[] input, char[] output, int maxlen)
 {
     int o = 0;
@@ -756,7 +814,8 @@ void EscapeDiscord(const char[] input, char[] output, int maxlen)
         // # and - only start a heading / list at the very beginning (the text is one line)
         bool escape = c == '\\' || c == '*' || c == '_' || c == '~' || c == '`' || c == '|' || c == '>' || c == '[' || c == ']' || c == '<'
                    || (i == 0 && (c == '#' || c == '-'));
-        int need = c == '@' ? 4 : (escape ? 2 : 1);
+        bool breakAfter = c == '@' || (c == ':' && input[i + 1] == '/' && input[i + 2] == '/');
+        int need = breakAfter ? 4 : (escape ? 2 : 1);
         if (o + need >= maxlen)
         {
             break;
@@ -766,7 +825,7 @@ void EscapeDiscord(const char[] input, char[] output, int maxlen)
             output[o++] = '\\';
         }
         output[o++] = c;
-        if (c == '@')
+        if (breakAfter)
         {
             output[o++] = 0xE2; // U+200B zero-width space
             output[o++] = 0x80;

@@ -920,8 +920,11 @@ class AssetSource:
             real = self.vpk_index.get(p)
             return self.pak[real].read() if real else None
         if self.root is not None:
-            fp = self.root / p
-            if fp.is_file():
+            # A BSP names its own asset paths: "../" or a symlink must not reach outside the asset folder
+            # (the file would be packed into the published map)
+            root = self.root.resolve()
+            fp = (root / p).resolve()
+            if fp.is_relative_to(root) and fp.is_file():
                 return fp.read_bytes()
         return None
 

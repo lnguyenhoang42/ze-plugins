@@ -107,3 +107,22 @@ class NewProfileKeyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ItemFieldTypeTests(unittest.TestCase):
+    """A nested block where an item expects a plain value is reported, not a crash."""
+
+    def check(self, body):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "ze_test_tf2.cfg"
+            f.write_text('// hand-written\n"MapProfile"\n{\n' + body + '\n}\n', encoding="utf-8")
+            return vp.check(f, {}, None)
+
+    def test_block_instead_of_value(self):
+        for key in ("buttons", "cooldown", "pickup_relay", "type"):
+            fields = {"type": '"ability"', "pickup_relay": '"r"', "templated": '"0"', "buttons": '"b"'}
+            fields[key] = '{ "a" "b" }'
+            item = " ".join(f'"{k}" {v}' for k, v in fields.items())
+            errs, _ = self.check('"ignore_buttons" "b"\n"items" { "knife" { ' + item + ' } }')
+            self.assertTrue(any(f"'{key}' must be a value" in e for e in errs), (key, errs))

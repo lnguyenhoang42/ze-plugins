@@ -247,6 +247,11 @@ bool ParseSeconds(const char[] text, int &seconds)
     {
         return false;
     }
+    // Way past any round length; also keeps "99999999m" from overflowing when multiplied
+    if (value > 100000 || value < -100000)
+    {
+        return false;
+    }
     seconds = value * mult;
     return true;
 }

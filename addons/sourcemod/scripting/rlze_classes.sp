@@ -66,6 +66,7 @@ int    g_iMinesLeft[MAXPLAYERS + 1];
 bool   g_bMinesGrantedThisRound[MAXPLAYERS + 1];
 float  g_flNextMineDeploy[MAXPLAYERS + 1];
 float  g_flNextLeaderCmd[MAXPLAYERS + 1];
+float  g_flNextLeaderVote[MAXPLAYERS + 1];  // a voter can change their !vl vote again after this (no chat spam)
 float  g_flNextCloakWarning[MAXPLAYERS + 1];
 float  g_flNextBanNotice[MAXPLAYERS + 1];
 float  g_flCloakMeterSet[MAXPLAYERS + 1];   // cloak meter we left a cloaked Spy at last tick (-1 = not tracking)
@@ -181,6 +182,7 @@ public void OnClientDisconnect(int client)
 {
     RestoreLoosenedBuildings(client);
     g_iVoteTarget[client] = 0;
+    g_flNextLeaderVote[client] = 0.0;
     g_iMinesLeft[client] = 0;
     g_bMinesGrantedThisRound[client] = false;
     if (g_iLeaderClient == client)
@@ -1109,6 +1111,7 @@ void ResetLeaderState()
     for (int i = 1; i <= MaxClients; i++)
     {
         g_iVoteTarget[i] = 0;
+        g_flNextLeaderVote[i] = 0.0;
         g_flNextLeaderCmd[i] = 0.0;
     }
 }
@@ -1188,7 +1191,22 @@ public int MenuHandler_VoteLeader(Menu menu, MenuAction action, int param1, int 
             return 0;
         }
 
-        g_iVoteTarget[param1] = GetClientUserId(candidate);
+        // Every vote is announced to everyone, so re-voting the same player does nothing and a change
+        // of vote waits a few seconds: picking back and forth can't flood the chat
+        int candidateUid = GetClientUserId(candidate);
+        if (g_iVoteTarget[param1] == candidateUid)
+        {
+            PrintToChat(param1, "%s \x07EBEBEBYou already voted for \x07FFD700%N\x07EBEBEB.", RLZE_CHAT_TAG, candidate);
+            return 0;
+        }
+        float now = GetGameTime();
+        if (now < g_flNextLeaderVote[param1])
+        {
+            PrintToChat(param1, "%s \x07EBEBEBYou can change your vote in %.0f seconds.", RLZE_CHAT_TAG, g_flNextLeaderVote[param1] - now);
+            return 0;
+        }
+        g_flNextLeaderVote[param1] = now + 5.0;
+        g_iVoteTarget[param1] = candidateUid;
 
         int votes      = 0;
         int humanTotal = 0;
@@ -1236,7 +1254,7 @@ public Action AdminCmd_SetLeader(int client, int args)
 
     char arg[BUF_MED];
     GetCmdArg(1, arg, sizeof(arg));
-    int target = FindTarget(client, arg, true, false);
+    int target = FindTarget(client, arg, true, true); // admin immunity applies
     if (target != -1)
     {
         if (RLZE_IsPlayerZombie(target) || TF2_GetClientTeam(target) != TFTeam_Blue)

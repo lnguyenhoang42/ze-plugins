@@ -214,6 +214,12 @@ def check(path: Path, known_cvars: dict, bsp_names: set[str] | None):
                 for fk, _, fl in ibody:
                     if fk.lower() not in ITEM_KEYS:
                         E(fl, f"item '{iname}': unknown key '{fk}'")
+                # Every item field is a plain "key" "value": a nested block would crash the checks below
+                bad = [(fk, fl) for fk, (fv, fl) in fields.items() if not isinstance(fv, str)]
+                for fk, fl in bad:
+                    E(fl, f"item '{iname}': '{fk}' must be a value, not a block")
+                if bad:
+                    continue
                 for req in sorted(ITEM_REQUIRED - fields.keys()):
                     E(iline, f"item '{iname}': missing required key '{req}'")
                 itype = fields.get("type", ("ability", 0))[0]

@@ -1924,6 +1924,13 @@ public Action Command_JoinTeam(int client, const char[] command, int argc)
         return Plugin_Handled;
     }
 
+    // A living Survivor who opens the team menu (even picking BLU again, or Random) stays a Survivor:
+    // only dead, spectating or newly joined players join the horde from here
+    if (current == TFTeam_Blue && IsPlayerAlive(client) && !g_bIsZombie[client])
+    {
+        return Plugin_Handled;
+    }
+
     // An existing Zombie keeps its Alpha status and HP (jointeam must not shed the Alpha suicide block)
     bool wasZombieBefore = g_bIsZombie[client];
     if (!wasZombieBefore)
@@ -2246,14 +2253,20 @@ public Action AdminCmd_ForceInfect(int client, int args)
         alpha = (StringToInt(alphaArg) != 0);
     }
 
-    int target = FindTarget(client, targetArg, false, false);
+    // Forcing the round flags here used to cancel the Alpha wave when run during setup
+    if (!g_bRoundActive || !g_bFirstInfectionDone)
+    {
+        ReplyToCommand(client, "[Redline] Wait for the outbreak: infecting only works once the round's Alpha Zombies are out.");
+        return Plugin_Handled;
+    }
+
+    // Admin immunity applies: a lower admin can't infect a higher one
+    int target = FindTarget(client, targetArg, false, true);
     if (target == -1)
     {
         return Plugin_Handled;
     }
 
-    g_bRoundActive = true;
-    g_bFirstInfectionDone = true;
     InfectPlayer(target, client, alpha, GetClientCount(true));
     return Plugin_Handled;
 }

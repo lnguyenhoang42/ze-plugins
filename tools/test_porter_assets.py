@@ -184,5 +184,24 @@ class BspHeaderTests(unittest.TestCase):
         self.assertEqual(porter.parse_mdl_materials(bytes(mdl)), [])
 
 
+class AssetRootContainmentTests(unittest.TestCase):
+    """A loose asset folder: a BSP's asset path must not read files outside it."""
+
+    def test_parent_dir_and_symlink_escape_are_refused(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            root = base / "assets"
+            (root / "materials").mkdir(parents=True)
+            (root / "materials" / "ok.vmt").write_bytes(b"ok")
+            (base / "secret.txt").write_bytes(b"secret")
+            (root / "materials" / "link.vmt").symlink_to(base / "secret.txt")
+            src = porter.AssetSource(root)
+            self.assertEqual(src.read("materials/ok.vmt"), b"ok")
+            self.assertIsNone(src.read("../secret.txt"))
+            self.assertIsNone(src.read("materials/../../secret.txt"))
+            self.assertIsNone(src.read("materials/link.vmt"))
+
+
 if __name__ == "__main__":
     unittest.main()
