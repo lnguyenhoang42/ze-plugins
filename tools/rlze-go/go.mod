@@ -1,5 +1,5 @@
 module github.com/redline-ze/ze-plugins/tools/rlze-go
 
-go 1.23
+go 1.25.5
 
-require github.com/ulikunitz/xz v0.5.18
+require github.com/unxed/xz v0.1.49

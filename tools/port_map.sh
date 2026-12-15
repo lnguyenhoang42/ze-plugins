@@ -90,7 +90,7 @@ RLZE_BIN="${RLZE_BIN:-$REPO_ROOT/tools/rlze-go/rlze}"
 if [ ! -x "$RLZE_BIN" ] || [ -n "${RLZE_REBUILD:-}" ]; then
     if ! command -v go >/dev/null 2>&1; then
         echo "[!] 'go' not found on PATH; it is needed to build the porter."
-        echo "    Install Go 1.23+ or set RLZE_BIN to a prebuilt tools/rlze-go/rlze binary."
+        echo "    Install Go 1.25.5+ or set RLZE_BIN to a prebuilt tools/rlze-go/rlze binary."
         exit 1
     fi
     echo "[*] Building the Go porter -> $RLZE_BIN"

@@ -20,7 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ulikunitz/xz/lzma"
+	"github.com/unxed/xz/lzma"
 )
 
 const (
@@ -105,7 +105,14 @@ func decompressZipEntry(f *zip.File) ([]byte, error) {
 			return nil, err
 		}
 		zr := bzip2.NewReader(raw)
-		return io.ReadAll(zr)
+		out, err := io.ReadAll(zr)
+		if err != nil {
+			return nil, err
+		}
+		if err := verifyZipCRC(f, out); err != nil {
+			return nil, err
+		}
+		return out, nil
 
 	case 14: // ZIP_LZMA
 		raw, err := f.OpenRaw()
@@ -134,9 +141,27 @@ func decompressZipEntry(f *zip.File) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		return io.ReadAll(lr)
+		out, err := io.ReadAll(lr)
+		if err != nil {
+			return nil, err
+		}
+		if err := verifyZipCRC(f, out); err != nil {
+			return nil, err
+		}
+		return out, nil
 	}
 	return nil, fmt.Errorf("zip: unsupported compression algorithm %d", f.Method)
+}
+
+// verifyZipCRC checks a hand-decoded entry against the CRC32 stored in the zip
+// header. archive/zip does this for STORED and DEFLATE via f.Open(); the BZIP2
+// and LZMA paths decode the raw payload themselves, so without this a decoder
+// bug would produce a silently corrupt asset instead of an error.
+func verifyZipCRC(f *zip.File, out []byte) error {
+	if got := crc32.ChecksumIEEE(out); got != f.CRC32 {
+		return fmt.Errorf("zip: %s: crc32 mismatch: got %08x, want %08x", f.Name, got, f.CRC32)
+	}
+	return nil
 }
 
 // readPak decodes the zip stored in LUMP_PAKFILE.
@@ -270,7 +295,9 @@ func parseMdlMaterials(mdl []byte) []string {
 	if len(mdl) < 220 || string(mdl[:4]) != "IDST" {
 		return nil
 	}
-	le := func(off int) int32 { return int32(uint32(mdl[off]) | uint32(mdl[off+1])<<8 | uint32(mdl[off+2])<<16 | uint32(mdl[off+3])<<24) }
+	le := func(off int) int32 {
+		return int32(uint32(mdl[off]) | uint32(mdl[off+1])<<8 | uint32(mdl[off+2])<<16 | uint32(mdl[off+3])<<24)
+	}
 	numTex := le(204)
 	texIdx := int(le(208))
 	numCd := le(212)

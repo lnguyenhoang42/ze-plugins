@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/ulikunitz/xz/lzma"
+	"github.com/unxed/xz/lzma"
 )
 
 // maybeDecompressValveLZMA unpacks Valve's lump header, which is not the classic

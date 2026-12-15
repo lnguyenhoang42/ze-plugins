@@ -36,14 +36,26 @@ report against the Python implementations using a synthetic BSP fixture.
 ## Performance
 
 A port is dominated by decoding the map's pak: CS:S stores ~2 000 entries with
-LZMA, which the pure-Go decoder handles one entry at a time. `readPak` decodes
-entries on `GOMAXPROCS` workers and reassembles them in zip order, so the output
-is unchanged. On `ze_icecap_escape_v6_3_alpha` (2 128 entries, 114 MB pak,
-223 MB output) a 4-core run went from 21.5 s to 9.6 s end to end, with a
-byte-identical BSP. Raising the worker count above the core count does not help
-(the decoder is CPU-bound); the remaining cost is the decoder itself, so a
-significantly faster port would need a cgo `liblzma` binding or a faster pure-Go
-LZMA implementation.
+LZMA, which the decoder handles one entry at a time. Two changes address that:
+
+- `readPak` decodes entries on `GOMAXPROCS` workers and reassembles them in zip
+  order, so the output is unchanged.
+- The LZMA decoder is `github.com/unxed/xz/lzma`, an assembly-optimised fork of
+  the `ulikunitz/xz` decoder we started with (BSD-3, same copyright holder). On
+  `ze_icecap_escape_v6_3_alpha` (2 128 entries, 114 MB pak, 223 MB output) the
+  decode stage measured 8.3 s with `ulikunitz/xz` and 4.9 s with `unxed/xz`
+  (25 → 43 MB/s on 4 cores), and a same-harness A/B of `readPak` gave 21.7 s vs
+  12.8 s. Both produce a byte-identical BSP.
+
+Faster than that was not available: a cgo `liblzma` binding is slower here, not
+faster. Python's C decoder measured 15.6 MB/s single-threaded and 40.7 MB/s on
+4 threads against 43 MB/s for `unxed/xz`, so the pure-Go path wins and keeps the
+"no toolchain, no cgo" property.
+
+Raising the worker count above the core count does not help (the decoder is
+CPU-bound). `unxed/xz` v0.1.49 has a `go 1.25.5` directive, which is why
+`go.mod` requires it; the remaining `bzip2`/`lzma` decode paths verify the zip
+CRC32 so a decoder bug fails the port instead of writing a corrupt asset.
 
 ## Commands
 
