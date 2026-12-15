@@ -1,14 +1,17 @@
 name: go-tools
 
-# Scoped to the Go proof of concept under tools/rlze-go. It runs only when that
-# directory changes, so it can never block a plugin build or release.
+# Scoped to the repository tools. The Go implementation is the primary
+# toolchain; the Python scripts are kept as the reference implementation, so
+# this job runs both their own tests and the Go-vs-Python parity gate.
 on:
   pull_request:
     paths:
-      - "tools/rlze-go/**"
+      - "tools/**"
+      - ".github/workflows/go-tools.yml"
   push:
     paths:
-      - "tools/rlze-go/**"
+      - "tools/**"
+      - ".github/workflows/go-tools.yml"
   workflow_dispatch:
 
 jobs:
@@ -20,6 +23,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: tools/rlze-go/go.mod
-      - name: Unit tests and parity gate
+      - name: Go unit tests and Python parity gate
         working-directory: tools/rlze-go
         run: go test ./...
+      # Reference implementation's own suite. The Python tools are stdlib-only,
+      # so no pip install is needed.
+      - name: Python reference tests
+        run: python3 -m unittest discover -s tools -p 'test_*.py'

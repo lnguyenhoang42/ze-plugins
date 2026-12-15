@@ -31,6 +31,8 @@ Thumbs.db
 addons/sourcemod/configs/redline_ze/feedback.cfg
 
 # Go tooling (tools/rlze-go) build output
+/rlze
+/rlze.exe
 tools/rlze-go/rlze
 tools/rlze-go/rlze.exe
 tools/rlze-go/rlze-go.exe

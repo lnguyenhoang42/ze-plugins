@@ -1,4 +1,6 @@
-# Python packages the porter / audit tools need, pinned with hashes (pip install --require-hashes -r ...)
+# Python packages the reference implementations need, pinned with hashes
+# (pip install --require-hashes -r ...). The Go toolchain in tools/rlze-go has
+# no Python dependency; this file is only for running the .py scripts by hand.
 vpk==1.4.0 \
     --hash=sha256:021a40fa28eece9909dfce6f2b55abfd39fff22ac4a4a18ddf7a10afa4c1232f \
     --hash=sha256:32ce0a2ca74f29e6b6614dc6e56b7724181c7b011f4de6040a138d4d8fe97040

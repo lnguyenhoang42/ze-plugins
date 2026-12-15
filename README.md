@@ -340,10 +340,10 @@ redline-ze/
 │   ├── rlze_admin.sp                          # Admin tools: kill teams, restart/end round, timer, respawn, infect, teleports, !rlzeadmin
 │   └── rlze_feedback.sp                       # !suggest / !bug → Discord webhook + server log
 ├── tools/
-│   ├── css2tf2_porter.py                      # CS:S → TF2 BSP porter (entities, assets, map profile)
+│   ├── rlze-go/                               # Repository toolchain (`rlze`): port, validate-profiles,
+│   │                                          # check-versions, audit-missing, patch-entities, audit-*
 │   ├── port_map.sh                            # Download + port + FastDL wrapper (--mapcycle to add to rotation)
-│   ├── audit_missing.py                       # Lists assets a ported map still lacks
-│   └── test_servercmd_sanitizer.py            # Regression tests for the server-command sanitizer
+│   └── *.py                                   # Python reference implementations (parity oracle only)
 ├── build.sh                                   # Local Linux/WSL compilation helper
 ├── CHANGELOG.md                               # Release notes for every version
 ├── AGENTS.md                                  # Contributor / agent guide (build, versioning, deploy)

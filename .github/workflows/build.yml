@@ -16,14 +16,26 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/rlze-go/go.mod
+
+      # The repository tools are Go now. The Python scripts remain as reference
+      # implementations and are exercised by .github/workflows/go-tools.yml.
+      - name: Build repository tools
+        working-directory: tools/rlze-go
+        run: go build -o ../../rlze .
+
       - name: Validate map profiles
-        run: python3 tools/validate_profiles.py
+        run: ./rlze validate-profiles
 
       - name: Check version strings match RLZE_VERSION
-        run: python3 tools/check_versions.py
+        run: ./rlze check-versions
 
-      - name: Porter unit tests
-        run: python3 -m unittest discover -s tools -p 'test_*.py'
+      - name: Repository tool tests and Python parity gate
+        working-directory: tools/rlze-go
+        run: go test ./...
 
       # Pinned on purpose (file name and SHA-256): fail instead of silently building a release with a
       # different compiler. Actions are pinned to commit SHAs for the same reason; the comment names the tag.

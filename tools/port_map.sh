@@ -22,7 +22,7 @@ if [ "$#" -lt 1 ]; then
     echo "  --no-fall-dmg      Disable fall damage map-wide"
     echo "  --mapcycle         Also add the map to mapcycle.txt / nominations (off by default: the rotation is curated)"
     echo "  --force-mapcycle   Like --mapcycle, even if Tier 2 Materia items were detected"
-    echo "  (other flags go to css2tf2_porter.py, e.g. --allow-servercmd VERB: review the map's commands first)"
+    echo "  (other flags go to 'rlze port', e.g. --allow-servercmd VERB: review the map's commands first)"
     echo ""
     echo "Paths come from CSS_VPK, RAW_MAPS_DIR, TF2_DIR and FASTDL_MAPS_DIR (defaults: the VPS layout)."
     exit 1
@@ -82,15 +82,19 @@ else
 fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE}")/.." && pwd)"
-VENV_DIR="$REPO_ROOT/.venv"
 RAW_NAME="$(basename "$INPUT_BSP" .bsp)"
 OUT_NAME="${RAW_NAME}_tf2"
 
-# 1. Auto-setup Python venv + vpk library on first run
-if [ ! -x "$VENV_DIR/bin/python" ]; then
-    echo "[*] Creating Python virtual environment in $VENV_DIR..."
-    python3 -m venv "$VENV_DIR"
-    "$VENV_DIR/bin/pip" install --require-hashes -r "$REPO_ROOT/tools/requirements-port.txt"
+# 1. Build the Go porter on first run: no venv, no pip, no Python at runtime
+RLZE_BIN="${RLZE_BIN:-$REPO_ROOT/tools/rlze-go/rlze}"
+if [ ! -x "$RLZE_BIN" ] || [ -n "${RLZE_REBUILD:-}" ]; then
+    if ! command -v go >/dev/null 2>&1; then
+        echo "[!] 'go' not found on PATH; it is needed to build the porter."
+        echo "    Install Go 1.23+ or set RLZE_BIN to a prebuilt tools/rlze-go/rlze binary."
+        exit 1
+    fi
+    echo "[*] Building the Go porter -> $RLZE_BIN"
+    ( cd "$REPO_ROOT/tools/rlze-go" && go build -o "$RLZE_BIN" . )
 fi
 
 # 2. Verify CS:S VPK & TF2 server paths exist
@@ -116,8 +120,8 @@ OUT_CFG="$REPO_CFG_DIR/${OUT_NAME}.cfg"
 
 mkdir -p "$REPO_CFG_DIR" "$SERVER_CFG_DIR"
 
-# 3. Run binary porter + generate MapProfile .cfg
-"$VENV_DIR/bin/python" "$REPO_ROOT/tools/css2tf2_porter.py" "$INPUT_BSP" \
+# 3. Run the Go porter + generate MapProfile .cfg
+"$RLZE_BIN" port "$INPUT_BSP" \
     -o "$OUT_BSP" \
     --css-assets "$CSS_VPK" \
     --tf2-root "$(dirname "$TF2_DIR")" \

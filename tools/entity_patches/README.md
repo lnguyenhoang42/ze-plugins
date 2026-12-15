@@ -1,6 +1,6 @@
 # Entity patches
 
-Small, reviewed fixes to a map's entity lump, applied with `tools/bsp_entity_patch.py`.
+Small, reviewed fixes to a map's entity lump, applied with `rlze patch-entities`.
 Only the entity lump changes, so players who already have the map don't have to re-download it (the
 engine's map check skips that lump). The FastDL `.bz2` must still be rebuilt: new players download it, and
 it has to unpack to the exact BSP the server runs (`tools/fastdl_sync.sh`, last step below).
@@ -21,8 +21,9 @@ from their first-round defaults every round in TF2.
 ```
 cd ~/redline-ze            # a checkout of this repo
 M=ze_infected_tramway_v3_3_tf2
-python3 -I tools/bsp_entity_patch.py ~/tf2server/tf/maps/$M.bsp tools/entity_patches/$M.json --check
-python3 -I tools/bsp_entity_patch.py ~/tf2server/tf/maps/$M.bsp tools/entity_patches/$M.json -o /tmp/$M.bsp
+( cd tools/rlze-go && go build -o rlze . )
+./tools/rlze-go/rlze patch-entities ~/tf2server/tf/maps/$M.bsp tools/entity_patches/$M.json --check
+./tools/rlze-go/rlze patch-entities ~/tf2server/tf/maps/$M.bsp tools/entity_patches/$M.json -o /tmp/$M.bsp
 cp ~/tf2server/tf/maps/$M.bsp ~/rlze_map_backups/$M.bsp.orig   # keep the original
 mv /tmp/$M.bsp ~/tf2server/tf/maps/$M.bsp
 bash tools/fastdl_sync.sh $M                                    # rebuild the FastDL .bz2

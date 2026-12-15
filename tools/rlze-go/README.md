@@ -1,7 +1,8 @@
 # rlze Go tools
 
-The Go CLI replaces the repository's direct tooling while keeping the Python
-scripts as reference implementations:
+The Go CLI **is** the repository toolchain. The Python scripts under `tools/`
+are kept as the reference implementation the parity gate compares against; no
+script, wrapper or CI gate runs them as the tool any more.
 
 | Go command | Python reference |
 |---|---|
@@ -14,6 +15,11 @@ scripts as reference implementations:
 | `audit-report` | `tools/audit/report.py` |
 | `audit-run` | `tools/audit/run_audit.sh` local/SSH orchestration |
 
+`tools/port_map.sh` builds this binary on first run and calls `rlze port`;
+`tools/entity_patches/README.md` uses `rlze patch-entities`. CI runs
+`rlze validate-profiles` and `rlze check-versions` in `build.yml`, and
+`go test ./...` in both workflows.
+
 Build and test from this directory:
 
 ```sh
@@ -22,7 +28,8 @@ go vet ./...
 go test ./...
 ```
 
-`go test` runs unit tests and parity tests against Python when Python is
+`go test` runs the unit tests (profile validator, version check, sanitizer
+regressions, pak reader) and parity tests against Python when Python is
 available. It also compares the Go porter, entity patcher, and missing-asset
 report against the Python implementations using a synthetic BSP fixture.
 
