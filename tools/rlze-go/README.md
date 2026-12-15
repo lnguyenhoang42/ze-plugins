@@ -33,6 +33,18 @@ regressions, pak reader) and parity tests against Python when Python is
 available. It also compares the Go porter, entity patcher, and missing-asset
 report against the Python implementations using a synthetic BSP fixture.
 
+## Performance
+
+A port is dominated by decoding the map's pak: CS:S stores ~2 000 entries with
+LZMA, which the pure-Go decoder handles one entry at a time. `readPak` decodes
+entries on `GOMAXPROCS` workers and reassembles them in zip order, so the output
+is unchanged. On `ze_icecap_escape_v6_3_alpha` (2 128 entries, 114 MB pak,
+223 MB output) a 4-core run went from 21.5 s to 9.6 s end to end, with a
+byte-identical BSP. Raising the worker count above the core count does not help
+(the decoder is CPU-bound); the remaining cost is the decoder itself, so a
+significantly faster port would need a cgo `liblzma` binding or a faster pure-Go
+LZMA implementation.
+
 ## Commands
 
 ```text

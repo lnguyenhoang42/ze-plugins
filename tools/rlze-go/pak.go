@@ -14,8 +14,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/ulikunitz/xz/lzma"
 )
@@ -85,6 +88,8 @@ func (p *pakEntries) get(name string) []byte { return p.data[normAssetPath(name)
 func decompressZipEntry(f *zip.File) ([]byte, error) {
 	switch f.Method {
 	case zip.Store, zip.Deflate:
+		// f.Open() also verifies the entry's CRC, so a corrupt pak fails here
+		// instead of producing a silently broken map.
 		rc, err := f.Open()
 		if err != nil {
 			return nil, err
@@ -135,6 +140,12 @@ func decompressZipEntry(f *zip.File) ([]byte, error) {
 }
 
 // readPak decodes the zip stored in LUMP_PAKFILE.
+//
+// CS:S packs its assets with LZMA, which the pure-Go decoder decodes one entry
+// at a time and which dominates a port (21 s of a 24 s run on a 2 100-entry
+// pak). Entries are independent, so they are decoded by a small worker pool and
+// reassembled in zip order; that keeps the result identical while the work is
+// spread over the cores.
 func readPak(raw []byte) (*pakEntries, error) {
 	p := newPakEntries()
 	if len(raw) == 0 {
@@ -144,15 +155,48 @@ func readPak(raw []byte) (*pakEntries, error) {
 	if err != nil {
 		return nil, err
 	}
+	files := make([]*zip.File, 0, len(zr.File))
 	for _, f := range zr.File {
 		if f.FileInfo().IsDir() {
 			continue
 		}
-		data, err := decompressZipEntry(f)
-		if err != nil {
-			return nil, err
+		files = append(files, f)
+	}
+
+	data := make([][]byte, len(files))
+	errs := make([]error, len(files))
+
+	workers := runtime.GOMAXPROCS(0)
+	if workers > len(files) {
+		workers = len(files)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for w := 0; w < workers; w++ {
+		go func() {
+			defer wg.Done()
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(files) {
+					return
+				}
+				data[i], errs[i] = decompressZipEntry(files[i])
+			}
+		}()
+	}
+	wg.Wait()
+
+	for i, f := range files {
+		if errs[i] != nil {
+			// Report the lowest failing entry so the message does not depend
+			// on which worker happened to finish first.
+			return nil, errs[i]
 		}
-		p.put(f.Name, data)
+		p.put(f.Name, data[i])
 	}
 	return p, nil
 }
