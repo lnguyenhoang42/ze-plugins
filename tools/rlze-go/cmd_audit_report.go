@@ -1,8 +1,12 @@
 package main
 
+// cmd_audit_report.go - `rlze audit-report`: the Go port of tools/audit/report.py.
+//
+// Reads audit/raw/<map>.json (from audit-collect) and writes the per-map
+// static audit, its playtest checklist, results.csv and SUMMARY.md. The Python
+// is the oracle: the files this writes are byte-identical to report.py's.
+
 import (
-	"encoding/csv"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,35 +15,8 @@ import (
 	"unicode/utf16"
 )
 
-type auditRawFinding struct {
-	Kind  string `json:"kind"`
-	Asset string `json:"asset"`
-	Ref   string `json:"ref"`
-	InCSS bool   `json:"in_css"`
-	Note  string `json:"note"`
-}
-
-type auditRaw struct {
-	Map         string            `json:"map"`
-	BSP         string            `json:"bsp"`
-	BSPSize     float64           `json:"bsp_size"`
-	BSPVersion  int               `json:"bsp_version"`
-	MapRevision int               `json:"map_revision"`
-	Fatal       string            `json:"fatal"`
-	Entities    []json.RawMessage `json:"entities"`
-	Missing     []auditRawFinding `json:"missing"`
-	PakCount    int               `json:"pak_count"`
-	PakBytes    float64           `json:"pak_bytes"`
-	PakDirs     []string          `json:"pak_dirs"`
-	PakNamed    []string          `json:"pak_named"`
-	Lighting    map[string]any    `json:"lighting"`
-	ModelCount  int               `json:"model_count"`
-	StaticProps int               `json:"static_prop_count"`
-	Sounds      int               `json:"sounds_checked"`
-	Particles   int               `json:"particles_checked"`
-	FastDL      map[string]any    `json:"fastdl"`
-}
-
+// decodeAuditJSON strips the BOM a PowerShell redirect leaves behind: UTF-16LE
+// (always, for `>`/`Out-File`) or UTF-8.
 func decodeAuditJSON(raw []byte) []byte {
 	if len(raw) >= 2 && raw[0] == 0xff && raw[1] == 0xfe {
 		u := make([]uint16, 0, (len(raw)-2)/2)
@@ -72,6 +49,7 @@ func cmdAuditReport(args []string) int {
 		case a == "--repo" || strings.HasPrefix(a, "--repo="):
 			v, n, ok := splitFlag(args, i, "--repo")
 			if !ok {
+				fmt.Fprintf(os.Stderr, "rlze audit-report: --repo needs a path\n%s", usageAuditReport())
 				return 2
 			}
 			repo = v
@@ -88,185 +66,263 @@ func cmdAuditReport(args []string) int {
 			fmt.Print(usageAuditReport())
 			return 0
 		default:
-			fmt.Fprintf(os.Stderr, "rlze audit-report: unknown argument %q\n", a)
+			fmt.Fprintf(os.Stderr, "rlze audit-report: unknown argument %q\n%s", a, usageAuditReport())
 			return 2
 		}
 	}
 
 	rawDir := filepath.Join(repo, "audit", "raw")
-	files, err := filepath.Glob(filepath.Join(rawDir, "*.json"))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "rlze audit-report: %v\n", err)
-		return 2
-	}
-	sort.Strings(files)
+	outDir := filepath.Join(repo, "audit")
+
+	var files []string
 	if statusOnly && len(status) > 0 {
-		filtered := map[string]bool{}
-		for _, m := range status {
-			filtered[m] = true
+		for _, n := range status {
+			files = append(files, filepath.Join(rawDir, n+".json"))
 		}
-		files = filterAuditFiles(files, filtered)
+	} else {
+		files, err = filepath.Glob(filepath.Join(rawDir, "*.json"))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "rlze audit-report: %v\n", err)
+			return 2
+		}
+		sort.Strings(files)
 	}
 
-	reports := []auditRaw{}
+	reports := []*auditReport{}
 	for _, f := range files {
-		raw, readErr := os.ReadFile(f)
+		data, readErr := os.ReadFile(f)
 		if readErr != nil {
-			fmt.Fprintf(os.Stderr, "rlze audit-report: %v\n", readErr)
+			name := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
+			fmt.Printf("%s: no data collected\n", name)
 			continue
 		}
-		raw = decodeAuditJSON(raw)
-		var d auditRaw
-		if json.Unmarshal(raw, &d) != nil {
+		doc, parseErr := parseJSON(decodeAuditJSON(data))
+		if parseErr != nil {
+			fmt.Fprintf(os.Stderr, "rlze audit-report: %s: %v\n", filepath.Base(f), parseErr)
 			continue
 		}
-		reports = append(reports, d)
-		if !statusOnly {
-			writeAuditMapReport(repo, d)
-		}
-		status := auditStatus(d)
-		major := countAuditKind(d, "BLOCKER")
-		minor := countMissing(d)
-		fmt.Printf("%s: %s (BLOCKER %d, MAJOR %d, MINOR %d)\n",
-			d.Map, status, btoi(d.Fatal != ""), major, minor)
+		R := auditMap(doc, repo)
+		writeAuditMapReport(outDir, R, doc)
+		reports = append(reports, R)
+		c := R.counts()
+		fmt.Printf("%s: %s (BLOCKER %d, MAJOR %d, MINOR %d)\n", R.Map, R.status(), c["BLOCKER"], c["MAJOR"], c["MINOR"])
 	}
 
-	if statusOnly {
+	if statusOnly && len(status) > 0 {
 		return 0
 	}
-	if err := writeAuditResults(repo, reports); err != nil {
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "rlze audit-report: %v\n", err)
 		return 1
 	}
-	if err := writeAuditSummary(repo, reports); err != nil {
+	if err := writeAuditResults(outDir, reports); err != nil {
+		fmt.Fprintf(os.Stderr, "rlze audit-report: %v\n", err)
+		return 1
+	}
+	if err := writeAuditSummary(outDir, reports); err != nil {
 		fmt.Fprintf(os.Stderr, "rlze audit-report: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
-func filterAuditFiles(files []string, keep map[string]bool) []string {
-	out := []string{}
-	for _, f := range files {
-		name := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
-		if keep[name] {
-			out = append(out, f)
-		}
-	}
-	return out
+// auditSectionNames are the headings for the eight checks.
+var auditSectionNames = map[string]string{
+	"A": "Inventory",
+	"B": "Profile ↔ BSP",
+	"C": "CS:S leftovers, teams, commands",
+	"D": "Textures, models, sounds, lighting",
+	"E": "Gameplay geometry",
+	"F": "Engine limits and I/O integrity",
+	"G": "Round flow",
+	"H": "Plugin-side",
 }
 
-func auditStatus(d auditRaw) string {
-	if d.Fatal != "" {
-		return "FAIL"
-	}
-	for _, m := range d.Missing {
-		if m.Kind == "model" || m.Kind == "material" {
-			return "WARN"
-		}
-	}
-	return "PASS"
-}
-
-func countAuditKind(d auditRaw, kind string) int {
-	if d.Fatal != "" && kind == "BLOCKER" {
-		return 1
-	}
-	return 0
-}
-
-func countMissing(d auditRaw) int {
-	n := 0
-	for _, m := range d.Missing {
-		if m.Kind == "model" || m.Kind == "material" || m.Kind == "texture" {
-			n++
-		}
-	}
-	return n
-}
-
-func btoi(v bool) int {
-	if v {
-		return 1
-	}
-	return 0
-}
-
-func writeAuditMapReport(repo string, d auditRaw) {
-	outDir := filepath.Join(repo, "audit")
-	_ = os.MkdirAll(outDir, 0o755)
-	status := auditStatus(d)
-	minor := countMissing(d)
+func writeAuditMapReport(outDir string, R *auditReport, d *jsonVal) {
+	c := R.counts()
 	lines := []string{
-		fmt.Sprintf("# %s — static audit", d.Map),
+		fmt.Sprintf("# %s — static audit", R.Map),
 		"",
-		fmt.Sprintf("Status: **%s** · BLOCKER %d · MAJOR %d · MINOR %d", status, btoi(d.Fatal != ""), 0, minor),
+		fmt.Sprintf("Status: **%s** · BLOCKER %d · MAJOR %d · MINOR %d", R.status(), c["BLOCKER"], c["MAJOR"], c["MINOR"]),
 		"",
-		fmt.Sprintf("Source: `tf/maps/%s` (%0.0f MB, BSP v%d, revision %d).",
-			d.BSP, d.BSPSize/1e6, d.BSPVersion, d.MapRevision),
+		fmt.Sprintf("Source: `tf/maps/%s` on the VPS (%s MB, BSP v%s). ", jS(d.member("bsp")),
+			pyF0(jnum(d.member("bsp_size")).float()/1e6), jS(d.member("bsp_version"))) +
+			"Read-only static analysis; tags: [STATIC-VERIFIED] = proven from files, [NEEDS-INGAME] = needs a playtest. " +
+			"This report never calls a map clean: see *Unresolved* under each check.",
 		"",
-		"## A. Inventory",
-		"",
 	}
-	if d.Fatal != "" {
-		lines = append(lines, "| Sev | Finding |", "|---|---|", "| BLOCKER | "+strings.ReplaceAll(d.Fatal, "|", "\\|")+" |", "")
-	} else {
-		lines = append(lines,
-			fmt.Sprintf("- Entities: %d", len(d.Entities)),
-			fmt.Sprintf("- Pakfile: %d files / %0.0f MB", d.PakCount, d.PakBytes/1e6),
-			fmt.Sprintf("- Missing assets: %d", len(d.Missing)),
-			"",
-		)
-	}
-	if len(d.Missing) > 0 {
-		lines = append(lines, "## D. Missing assets", "", "| Kind | Asset | Reference |", "|---|---|---|")
-		for _, m := range d.Missing {
-			lines = append(lines, fmt.Sprintf("| %s | %s | %s |", m.Kind, strings.ReplaceAll(m.Asset, "|", "\\|"), strings.ReplaceAll(m.Ref, "|", "\\|")))
-		}
-		lines = append(lines, "")
-	}
-	lines = append(lines, "## Playtest", "", "- [ ] Load the map in TF2", "- [ ] Check every missing asset location", "- [ ] Test item pickups and stage progression", "")
-	_ = os.WriteFile(filepath.Join(outDir, d.Map+".md"), []byte(strings.Join(lines, "\n")), 0o644)
-	_ = os.WriteFile(filepath.Join(outDir, d.Map+"_playtest.md"),
-		[]byte(fmt.Sprintf("# %s — playtest checklist\n\n- [ ] Load the map\n- [ ] Test player scaling and round setup\n- [ ] Test all 11 item classes\n", d.Map)), 0o644)
-}
-
-func writeAuditResults(repo string, reports []auditRaw) error {
-	path := filepath.Join(repo, "audit", "results.csv")
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	w := csv.NewWriter(f)
-	if err := w.Write([]string{"map", "check", "severity", "title", "evidence", "confidence", "fix"}); err != nil {
-		return err
-	}
-	for _, d := range reports {
-		if d.Fatal != "" {
-			if err := w.Write([]string{d.Map, "A", "BLOCKER", "BSP could not be parsed", d.Fatal, "STATIC-VERIFIED", "Re-port or re-export the BSP"}); err != nil {
-				return err
+	for _, check := range []string{"A", "B", "C", "D", "E", "F", "G", "H"} {
+		lines = append(lines, fmt.Sprintf("## %s. %s", check, auditSectionNames[check]), "")
+		fs := []auditFinding{}
+		for _, f := range R.Findings {
+			if f.Check == check {
+				fs = append(fs, f)
 			}
 		}
-		for _, m := range d.Missing {
-			if err := w.Write([]string{d.Map, "D", "MAJOR", "Missing " + m.Kind, m.Asset, m.Ref, "STATIC-VERIFIED", "Pack or replace the asset"}); err != nil {
-				return err
+		sort.SliceStable(fs, func(i, j int) bool {
+			return auditSevOrder[fs[i].Severity] < auditSevOrder[fs[j].Severity]
+		})
+		if len(fs) > 0 {
+			lines = append(lines, "| Sev | Finding | Evidence | Tag | Suggested fix |", "|---|---|---|---|---|")
+			for _, f := range fs {
+				ev := f.Evidence
+				if len([]rune(ev)) > 600 {
+					ev = truncate(ev, 600) + " … (full list in results.csv)"
+				}
+				lines = append(lines, fmt.Sprintf("| %s | %s | %s | [%s] | %s |",
+					f.Severity, mdEsc(f.Title), mdEsc(ev), f.Confidence, mdEsc(f.Fix)))
 			}
+			lines = append(lines, "")
+		} else {
+			lines = append(lines, "No findings.", "")
+		}
+		if notes := R.Notes[check]; len(notes) > 0 {
+			lines = append(lines, "Checked:", "")
+			for _, n := range notes {
+				lines = append(lines, "- "+mdEsc(n))
+			}
+			lines = append(lines, "")
+		}
+		if un := R.Unresolved[check]; len(un) > 0 {
+			lines = append(lines, "Unresolved:", "")
+			for _, n := range un {
+				lines = append(lines, "- "+mdEsc(n))
+			}
+			lines = append(lines, "")
 		}
 	}
-	w.Flush()
-	return w.Error()
+	_ = os.MkdirAll(outDir, 0o755)
+	_ = os.WriteFile(filepath.Join(outDir, R.Map+".md"), []byte(strings.Join(lines, "\n")), 0o644)
+
+	pt := []string{
+		fmt.Sprintf("# %s — playtest checklist", R.Map),
+		"",
+		"Only what the static audit cannot prove. Tick in game.",
+		"",
+	}
+	seen := map[string]bool{}
+	for _, p := range R.Playtest {
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		pt = append(pt, "- [ ] "+p)
+	}
+	flagged := []auditFinding{}
+	for _, f := range R.Findings {
+		if f.Confidence == auditNI && (f.Severity == "BLOCKER" || f.Severity == "MAJOR") {
+			flagged = append(flagged, f)
+		}
+	}
+	if len(flagged) > 0 {
+		pt = append(pt, "", "Confirm these flagged findings:", "")
+		for _, f := range flagged {
+			pt = append(pt, fmt.Sprintf("- [ ] %s: %s — %s", f.Severity, f.Title, truncate(f.Evidence, 160)))
+		}
+	}
+	_ = os.WriteFile(filepath.Join(outDir, R.Map+"_playtest.md"), []byte(strings.Join(pt, "\n")+"\n"), 0o644)
 }
 
-func writeAuditSummary(repo string, reports []auditRaw) error {
-	lines := []string{"# Redline ZE — ported map audit (static)", "",
-		fmt.Sprintf("%d maps audited", len(reports)), "",
-		"| Map | Status | Missing assets | Report | Playtest |", "|---|---|---|---|---|"}
-	sort.Slice(reports, func(i, j int) bool { return reports[i].Map < reports[j].Map })
-	for _, d := range reports {
-		status := auditStatus(d)
-		lines = append(lines, fmt.Sprintf("| %s | %s | %d | [%s.md](%s.md) | [%s_playtest.md](%s_playtest.md) |",
-			d.Map, status, len(d.Missing), d.Map, d.Map, d.Map, d.Map))
+// writeCSVRow writes one csv.DictWriter row: QUOTE_MINIMAL fields, CRLF.
+func writeCSVRow(b *strings.Builder, fields []string) {
+	for i, f := range fields {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(pyCSVField(f))
 	}
-	return os.WriteFile(filepath.Join(repo, "audit", "SUMMARY.md"), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	b.WriteString("\r\n")
+}
+
+func writeAuditResults(outDir string, reports []*auditReport) error {
+	all := []auditFinding{}
+	for _, R := range reports {
+		all = append(all, R.Findings...)
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].Map != all[j].Map {
+			return all[i].Map < all[j].Map
+		}
+		if all[i].Check != all[j].Check {
+			return all[i].Check < all[j].Check
+		}
+		return auditSevOrder[all[i].Severity] < auditSevOrder[all[j].Severity]
+	})
+	var b strings.Builder
+	writeCSVRow(&b, []string{"map", "check", "severity", "title", "evidence", "confidence", "fix"})
+	for _, f := range all {
+		writeCSVRow(&b, []string{f.Map, f.Check, f.Severity, f.Title, f.Evidence, f.Confidence, f.Fix})
+	}
+	return os.WriteFile(filepath.Join(outDir, "results.csv"), []byte(b.String()), 0o644)
+}
+
+func writeAuditSummary(outDir string, reports []*auditReport) error {
+	tot := map[string]int{"BLOCKER": 0, "MAJOR": 0, "MINOR": 0}
+	for _, R := range reports {
+		for k, v := range R.counts() {
+			tot[k] += v
+		}
+	}
+	lines := []string{
+		"# Redline ZE — ported map audit (static)",
+		"",
+		fmt.Sprintf("%d maps audited · BLOCKER %d · MAJOR %d · MINOR %d", len(reports), tot["BLOCKER"], tot["MAJOR"], tot["MINOR"]),
+		"",
+		"Generated by `tools/audit/run_audit.sh` (read-only; data from the VPS). PASS means no BLOCKER/MAJOR was found by " +
+			"static checks — not that the map is clean: every report lists what stayed unresolved.",
+		"",
+		"| Map | Status | BLOCKER | MAJOR | MINOR | Report | Playtest |",
+		"|---|---|---|---|---|---|---|",
+	}
+	order := append([]*auditReport{}, reports...)
+	sort.SliceStable(order, func(i, j int) bool {
+		si, sj := order[i].score(), order[j].score()
+		if si != sj {
+			return si > sj
+		}
+		return order[i].Map < order[j].Map
+	})
+	for _, R := range order {
+		c := R.counts()
+		lines = append(lines, fmt.Sprintf("| %s | %s | %d | %d | %d | [%s.md](%s.md) | [checklist](%s_playtest.md) |",
+			R.Map, R.status(), c["BLOCKER"], c["MAJOR"], c["MINOR"], R.Map, R.Map, R.Map))
+	}
+	lines = append(lines, "", "## Top cross-map issues", "")
+
+	type titleKey struct{ sev, title string }
+	type titleAgg struct {
+		count int
+		maps  map[string]bool
+	}
+	agg := map[titleKey]*titleAgg{}
+	keyOrder := []titleKey{}
+	for _, R := range reports {
+		for _, f := range R.Findings {
+			k := titleKey{f.Severity, f.Title}
+			if agg[k] == nil {
+				agg[k] = &titleAgg{maps: map[string]bool{}}
+				keyOrder = append(keyOrder, k)
+			}
+			agg[k].count++
+			agg[k].maps[R.Map] = true
+		}
+	}
+	sort.SliceStable(keyOrder, func(i, j int) bool {
+		a, b := keyOrder[i], keyOrder[j]
+		if auditSevOrder[a.sev] != auditSevOrder[b.sev] {
+			return auditSevOrder[a.sev] < auditSevOrder[b.sev]
+		}
+		if len(agg[a].maps) != len(agg[b].maps) {
+			return len(agg[a].maps) > len(agg[b].maps)
+		}
+		return agg[a].count > agg[b].count
+	})
+	lines = append(lines, "| Sev | Issue | Maps | Findings |", "|---|---|---|---|")
+	for _, k := range firstN(keyOrder, 25) {
+		lines = append(lines, fmt.Sprintf("| %s | %s | %d | %d |", k.sev, mdEsc(k.title), len(agg[k].maps), agg[k].count))
+	}
+	if notes, err := os.ReadFile(filepath.Join(outDir, "summary_notes.md")); err == nil {
+		lines = append(lines, "", strings.TrimSpace(string(notes)))
+	}
+	return os.WriteFile(filepath.Join(outDir, "SUMMARY.md"), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 }

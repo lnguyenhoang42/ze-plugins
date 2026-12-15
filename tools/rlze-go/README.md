@@ -30,8 +30,9 @@ go test ./...
 
 `go test` runs the unit tests (profile validator, version check, sanitizer
 regressions, pak reader) and parity tests against Python when Python is
-available. It also compares the Go porter, entity patcher, and missing-asset
-report against the Python implementations using a synthetic BSP fixture.
+available. It also compares the Go porter, entity patcher, missing-asset
+report, audit collection, and generated audit reports against the Python
+implementations using synthetic BSP fixtures and a report corpus.
 
 ## Performance
 

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,28 +14,26 @@ func TestNativeAuditCollectAndReport(t *testing.T) {
 	}
 	buildFixtureMap(t, filepath.Join(mapsDir, "fixture.bsp"), filepath.Join(base, "cstrike"))
 
-	out, err := collectAuditMap(
-		filepath.Join(mapsDir, "fixture.bsp"),
-		"",
-		auditCollectOptions{tf2Root: base},
-	)
+	o := auditCollectOptions{tf2Root: base}
+	index, err := buildAuditIndex(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out["map"] != "fixture" || out["bsp"] != "fixture.bsp" {
-		t.Fatalf("unexpected audit identity: %#v", out)
+	defer index.close()
+
+	spec := filepath.Join(mapsDir, "fixture.bsp")
+	doc := collectAuditDocumentBySpec(index, spec, o)
+	if got := doc.value("map"); got != "fixture" {
+		t.Fatalf("unexpected audit identity: map=%v", got)
 	}
-	if _, err := json.Marshal(out); err != nil {
-		t.Fatal(err)
+	if got := doc.value("bsp"); got != "fixture.bsp" {
+		t.Fatalf("unexpected audit identity: bsp=%v", got)
 	}
+	blob := []byte(marshalPy(doc))
 
 	repo := filepath.Join(base, "repo")
 	rawDir := filepath.Join(repo, "audit", "raw")
 	if err := os.MkdirAll(rawDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	blob, err := json.Marshal(out)
-	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(rawDir, "fixture.json"), blob, 0o644); err != nil {

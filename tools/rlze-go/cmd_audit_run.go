@@ -130,20 +130,17 @@ func cmdAuditRun(args []string) int {
 			return 1
 		}
 		o := auditCollectOptions{tf2Root: tf2Root, cssVpk: cssVpk, fastdl: fastdl, maps: positional}
+		index, err := buildAuditIndex(o)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "rlze audit-run: %v\n", err)
+			return 1
+		}
+		defer index.close()
 		for _, spec := range positional {
-			ported, original, _ := strings.Cut(spec, "=")
-			out, err := collectAuditMap(ported, original, o)
-			if err != nil {
-				out = map[string]any{"map": strings.TrimSuffix(filepath.Base(ported), filepath.Ext(ported)), "bsp": filepath.Base(ported), "fatal": err.Error()}
-			}
-			b, err := json.Marshal(out)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "rlze audit-run: %v\n", err)
-				return 1
-			}
-			mapName, _ := out["map"].(string)
-			path := filepath.Join(rawDir, mapName+".json")
-			if err := os.WriteFile(path, b, 0o644); err != nil {
+			doc := collectAuditDocumentBySpec(index, spec, o)
+			blob := []byte(marshalPy(doc))
+			mapName, _ := doc.value("map").(string)
+			if err := os.WriteFile(filepath.Join(rawDir, mapName+".json"), blob, 0o644); err != nil {
 				fmt.Fprintf(os.Stderr, "rlze audit-run: %v\n", err)
 				return 1
 			}
@@ -198,12 +195,6 @@ func cmdAuditRunSSH(repo, host, remoteTf2, remoteMaps, remoteCss, remoteFastdl s
 		return 0
 	}
 
-	args := []string{host, remoteBin, "audit-collect",
-		"--tf2", remoteTf2,
-		"--css-vpk", remoteCss,
-		"--fastdl", remoteFastdl}
-	args = append(args, specs...)
-	_ = args
 	remoteArgs := append([]string{remoteBin, "audit-collect",
 		"--tf2", remoteTf2,
 		"--css-vpk", remoteCss,

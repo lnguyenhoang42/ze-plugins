@@ -36,3 +36,4 @@ addons/sourcemod/configs/redline_ze/feedback.cfg
 tools/rlze-go/rlze
 tools/rlze-go/rlze.exe
 tools/rlze-go/rlze-go.exe
+tools/rlze-go/rlze-linux-amd64

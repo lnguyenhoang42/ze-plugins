@@ -1,11 +1,16 @@
 package main
 
 import (
-	"encoding/json"
+	"compress/bzip2"
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -67,167 +72,611 @@ func cmdAuditCollect(args []string) int {
 	}
 	o.maps = positional
 
+	index, err := buildAuditIndex(o)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "rlze audit-collect: %v\n", err)
+		return 1
+	}
+	defer index.close()
+
 	for _, spec := range o.maps {
-		ported, original, _ := strings.Cut(spec, "=")
-		out, err := collectAuditMap(ported, original, o)
-		if err != nil {
-			out = map[string]any{"map": strings.TrimSuffix(filepath.Base(ported), filepath.Ext(ported)), "bsp": filepath.Base(ported), "fatal": err.Error()}
-		}
-		enc, err := json.Marshal(out)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "rlze audit-collect: %v\n", err)
-			return 1
-		}
-		fmt.Println(string(enc))
+		fmt.Println(marshalPy(collectAuditDocumentBySpec(index, spec, o)))
 	}
 	return 0
 }
 
-func collectAuditMap(ported, original string, o auditCollectOptions) (map[string]any, error) {
+// collectAuditDocumentBySpec splits a "ported.bsp[=original.bsp]" spec and
+// collects that map.
+func collectAuditDocumentBySpec(x *auditIndex, spec string, o auditCollectOptions) jObject {
+	ported, original, _ := strings.Cut(spec, "=")
+	return collectAuditDocument(x, ported, original, o)
+}
+
+// auditMissingFinding is one row of the "missing" list.
+type auditMissingFinding struct {
+	kind, asset, ref, note string
+	inCSS                  bool
+}
+
+// collectAuditDocument reproduces one map's JSON object from bsp_extract.py,
+// keys in the same order and values formatted the same way, so the file the
+// report reads is byte-identical whichever implementation produced it.
+func collectAuditDocument(x *auditIndex, ported, original string, o auditCollectOptions) jObject {
 	name := strings.TrimSuffix(filepath.Base(ported), filepath.Ext(ported))
-	out := map[string]any{"map": name, "bsp": filepath.Base(ported)}
+	var p []any
+	add := func(k string, v any) { p = append(p, k, v) }
+	add("map", name)
+	add("bsp", filepath.Base(ported))
+
 	bsp, err := parseBSPFile(ported)
 	if err != nil {
-		return nil, fmt.Errorf("BSP parse failed: %w", err)
+		add("fatal", "BSP parse failed: "+err.Error())
+		return jObject{pairs: p}
 	}
 	st, err := os.Stat(ported)
 	if err != nil {
-		return nil, err
+		add("fatal", "BSP parse failed: "+err.Error())
+		return jObject{pairs: p}
 	}
-	out["bsp_size"] = st.Size()
-	out["bsp_mtime"] = float64(st.ModTime().Unix())
-	out["bsp_version"] = bsp.version
-	out["map_revision"] = bsp.mapRevision
+	add("bsp_size", st.Size())
+	add("bsp_mtime", pyMtime(st))
+	add("bsp_version", int64(bsp.version))
+	add("map_revision", int64(bsp.mapRevision))
 
-	lumpSizes := map[string]int{}
-	for i, l := range bsp.lumps {
-		if len(l.data) > 0 {
-			lumpSizes[fmt.Sprintf("%d", i)] = len(l.data)
+	lumpPairs := make([]any, 0, headerLumps)
+	for i := 0; i < headerLumps; i++ {
+		if bsp.lumps[i].fileLen != 0 {
+			lumpPairs = append(lumpPairs, strconv.Itoa(i), int64(bsp.lumps[i].fileLen))
 		}
 	}
-	out["lump_sizes"] = lumpSizes
+	add("lump_sizes", jObject{pairs: lumpPairs})
 
 	rawEnts, err := bsp.readLumpUncompressed(lumpEntities)
 	if err != nil {
-		return nil, fmt.Errorf("entity lump parse failed: %w", err)
+		add("fatal", "entity lump parse failed: "+err.Error())
+		return jObject{pairs: p}
 	}
 	ents := parseEntities(rawEnts)
-	entityJSON := make([][]auditEntityKV, 0, len(ents))
-	for _, ent := range ents {
-		row := make([]auditEntityKV, 0, len(ent))
-		for _, kv := range ent {
-			row = append(row, auditEntityKV{kv.Key, kv.Val})
-		}
-		entityJSON = append(entityJSON, row)
+	add("entities", auditEntityArray(ents))
+
+	add("lighting", obj(
+		"ldr", len(mustLump(bsp, 8)),
+		"hdr", len(mustLump(bsp, 53)),
+		"worldlights_ldr", len(mustLump(bsp, 15))/88,
+		"worldlights_hdr", len(mustLump(bsp, 54))/88,
+		"cubemaps", len(mustLump(bsp, 42))/16,
+		"overlays", len(mustLump(bsp, 45))/352,
+	))
+
+	// ---- pakfile
+	pak, pakErr := readPak(bsp.lumps[lumpPakfile].data)
+	if pakErr != nil {
+		add("pak_error", pakErr.Error())
+		pak = newPakEntries()
 	}
-	out["entities"] = entityJSON
+	add("pak_count", len(pak.order))
+	add("pak_bytes", int64(bsp.lumps[lumpPakfile].fileLen))
+	add("pak_dirs", auditPakDirs(pak.order))
+	add("pak_named", auditPakNamed(pak.order))
 
-	lighting := map[string]any{}
-	for _, x := range []struct {
-		name string
-		idx  int
-	}{
-		{"ldr", 8}, {"hdr", 53}, {"worldlights_ldr", 15}, {"worldlights_hdr", 54},
-		{"cubemaps", 42}, {"overlays", 45},
-	} {
-		raw, e := bsp.readLumpUncompressed(x.idx)
-		if e != nil {
-			raw = nil
-		}
-		n := len(raw)
-		if x.name == "worldlights_ldr" || x.name == "worldlights_hdr" {
-			n /= 88
-		} else if x.name == "cubemaps" {
-			n /= 16
-		} else if x.name == "overlays" {
-			n /= 352
-		}
-		lighting[x.name] = n
-	}
-	out["lighting"] = lighting
-
-	pakRaw := bsp.lumps[lumpPakfile].data
-	pakNames := []string{}
-	pakBytes := len(pakRaw)
-	pakMap, pakErr := readPak(pakRaw)
-	if pakErr == nil {
-		pakNames = append(pakNames, pakMap.order...)
-	} else {
-		out["pak_error"] = pakErr.Error()
-	}
-	sort.Strings(pakNames)
-	out["pak_count"] = len(pakNames)
-	out["pak_bytes"] = pakBytes
-	out["pak_dirs"] = uniquePakDirs(pakNames)
-	out["pak_named"] = filterPakNamed(pakNames)
-
-	missing := collectBasicMissing(ents, bsp, pakMap, o.tf2Root)
-	out["missing"] = missing
-	out["texdata_count"] = 0
-	out["model_count"] = len(uniqueEntityAndSprpModels(ents, bsp))
-	out["static_prop_count"] = 0
-	out["sounds_checked"] = 0
-	out["particles_checked"] = 0
-	out["shader_bad"] = []any{}
-	out["no_surfaceprop"] = []any{}
-	out["materials_checked"] = 0
-	out["pak_cfgs"] = map[string]string{}
-	out["sky"] = map[string]any{}
-	out["skyname"] = ""
-
-	if o.fastdl != "" {
-		bz := filepath.Join(o.fastdl, "maps", filepath.Base(ported)+".bz2")
-		fd := map[string]any{"exists": false}
-		if info, e := os.Stat(bz); e == nil {
-			fd["exists"] = true
-			fd["mtime"] = float64(info.ModTime().Unix())
-			fd["older_than_bsp"] = info.ModTime().Before(st.ModTime())
-		}
-		out["fastdl"] = fd
-	}
-
-	if original != "" {
-		op := filepath.Clean(original)
-		if info, e := os.Stat(op); e == nil {
-			origMap, parseErr := parseBSPFile(op)
-			origOut := map[string]any{"bsp": filepath.Base(op), "bsp_size": info.Size()}
-			if parseErr == nil {
-				raw, re := origMap.readLumpUncompressed(lumpEntities)
-				if re == nil {
-					oents := parseEntities(raw)
-					origEntityJSON := make([][]auditEntityKV, 0, len(oents))
-					for _, ent := range oents {
-						row := make([]auditEntityKV, 0, len(ent))
-						for _, kv := range ent {
-							row = append(row, auditEntityKV{kv.Key, kv.Val})
-						}
-						origEntityJSON = append(origEntityJSON, row)
-					}
-					origOut["entities"] = origEntityJSON
+	// Soundscript names the map ships override the stock ones.
+	pakSS := map[string]struct{}{}
+	pakScapes := map[string]struct{}{}
+	var pakPCF [][]byte
+	for _, pth := range pak.order {
+		if strings.HasPrefix(pth, "scripts/") && strings.HasSuffix(pth, ".txt") {
+			data := pak.get(pth)
+			if data == nil {
+				continue
+			}
+			if strings.Contains(pth, "soundscape") {
+				for k := range parseSoundscriptNames(data) {
+					pakScapes[k] = struct{}{}
 				}
 			} else {
-				origOut["error"] = parseErr.Error()
+				for k := range parseSoundscriptNames(data) {
+					pakSS[k] = struct{}{}
+				}
 			}
-			out["orig"] = origOut
-		} else {
-			out["orig"] = map[string]any{"bsp": filepath.Base(op), "error": "not found"}
+		}
+		if strings.HasSuffix(pth, ".pcf") {
+			if data := pak.get(pth); data != nil {
+				pakPCF = append(pakPCF, auditLowerBytes(data))
+			}
 		}
 	}
 
-	out["content_index"] = map[string]any{}
-	return out, nil
+	var missing []auditMissingFinding
+	miss := func(kind, asset, ref, note string) {
+		missing = append(missing, auditMissingFinding{kind, asset, ref, note, x.inCSS(asset)})
+	}
+
+	// ---- materials
+	brushSet, _ := bsp.extractBrushMaterials()
+	brushMats := sortedSet(brushSet)
+	add("texdata_count", len(brushMats))
+	ladder := []string{}
+	for _, m := range brushMats {
+		if strings.Contains(m, "ladder") {
+			ladder = append(ladder, m)
+		}
+	}
+	add("texdata_ladder", ladder)
+
+	cfgPairs := []any{}
+	for _, pth := range pak.order {
+		if !strings.HasSuffix(pth, ".cfg") {
+			continue
+		}
+		txt := latin1(pak.get(pth))
+		if len(txt) > 6000 {
+			txt = txt[:6000]
+		}
+		cfgPairs = append(cfgPairs, pth, txt)
+	}
+	add("pak_cfgs", jObject{pairs: cfgPairs})
+
+	type queueItem struct{ vmt, ref string }
+	queue := make([]queueItem, 0, 256)
+	for _, m := range brushMats {
+		queue = append(queue, queueItem{m, "world surface (texdata)"})
+	}
+
+	sky := ""
+	for i, e := range ents {
+		cls := strings.ToLower(getKV(e, "classname"))
+		tn := getKV(e, "targetname")
+		desc := fmt.Sprintf("%s#%d", cls, i)
+		if tn != "" {
+			desc += " '" + tn + "'"
+		}
+		if m := getKV(e, "model"); m != "" && !strings.HasPrefix(m, "*") {
+			ml := strings.ToLower(m)
+			if strings.HasSuffix(ml, ".vmt") || strings.HasSuffix(ml, ".spr") {
+				queue = append(queue, queueItem{auditMatFromModelKey(m), desc})
+			}
+		}
+		for _, kv := range e {
+			kl := strings.ToLower(kv.Key)
+			vl := strings.ToLower(strings.TrimSpace(kv.Val))
+			if _, isMat := auditMaterialKeys[kl]; isMat && vl != "" && !strings.HasPrefix(vl, "!") && !auditAllDigits(vl) {
+				queue = append(queue, queueItem{auditMatFromModelKey(kv.Val), desc + " [" + kv.Key + "]"})
+			} else if kl == "skyname" && kv.Val != "" {
+				sky = kv.Val
+			} else if (strings.HasPrefix(kl, "on") || kl == "command") && strings.Contains(vl, "r_screenoverlay") {
+				if m := auditScreenOverlayRe.FindStringSubmatch(kv.Val); m != nil {
+					low := strings.ToLower(m[1])
+					if low != "0" && low != "off" && low != `""` {
+						queue = append(queue, queueItem{auditVMTPath(m[1]), desc + " [r_screenoverlay]"})
+					}
+				}
+			}
+		}
+	}
+	add("skyname", sky)
+
+	skyPairs := []any{}
+	for _, side := range []string{"up", "dn", "lf", "rt", "ft", "bk"} {
+		ldr := auditVMTPath("skybox/" + sky + side)
+		hdr := auditVMTPath("skybox/" + sky + "_hdr" + side)
+		skyPairs = append(skyPairs, side, obj(
+			"ldr", auditWhereOrNull(x.where(ldr, pak)),
+			"hdr", auditWhereOrNull(x.where(hdr, pak)),
+		))
+		for _, v := range []string{ldr, hdr} {
+			if x.where(v, pak) == "pak" {
+				queue = append(queue, queueItem{v, "skybox face " + side})
+			}
+		}
+	}
+	add("sky", jObject{pairs: skyPairs})
+
+	visited := map[string]struct{}{}
+	shaderBad := []any{}
+	noSurfProp := []string{}
+	vmtCount := 0
+	for len(queue) > 0 {
+		item := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		vmt := normAssetPath(item.vmt)
+		if _, done := visited[vmt]; done {
+			continue
+		}
+		visited[vmt] = struct{}{}
+		src := x.where(vmt, pak)
+		if src == "" {
+			miss("material", vmt, item.ref, "")
+			continue
+		}
+		if src != "pak" {
+			continue
+		}
+		vmtCount++
+		shader, keys := parseVMTOrdered(pak.get(vmt))
+		lowShader := strings.ToLower(shader)
+		if _, ok := auditValidShaders[lowShader]; !ok {
+			shaderBad = append(shaderBad, jArray{vmt, shader})
+		}
+		_, hasSurf := kvLookup(keys, "$surfaceprop")
+		_, hasInclude := kvLookup(keys, "include")
+		if (lowShader == "lightmappedgeneric" || lowShader == "worldvertextransition") && !hasSurf && !hasInclude {
+			noSurfProp = append(noSurfProp, vmt)
+		}
+		for _, kv := range keys {
+			v := kv.Val
+			if v == "" || auditNoTexValue(v) {
+				continue
+			}
+			if _, isVMT := auditVMTKeys[kv.Key]; isVMT {
+				queue = append(queue, queueItem{auditVMTPath(v), vmt + " [" + kv.Key + "]"})
+			} else if _, isTex := auditTexKeys[kv.Key]; isTex {
+				if kv.Key == "$envmap" && strings.ToLower(v) == "env_cubemap" {
+					continue
+				}
+				t := auditTexPath(v)
+				if x.where(t, pak) == "" {
+					miss("texture", t, vmt+" ["+kv.Key+"]", "")
+				}
+			}
+		}
+	}
+	add("vmt_in_pak_checked", vmtCount)
+	add("shader_bad", shaderBad)
+	add("no_surfaceprop", noSurfProp)
+	add("materials_checked", len(visited))
+
+	// ---- models
+	sprpVersion, spNames, spProps, sprpErr := bsp.auditStaticProps()
+	if sprpErr != nil {
+		add("sprp_error", "static prop lump unreadable: "+sprpErr.Error())
+		sprpVersion, spNames, spProps = -1, nil, nil
+	}
+	if sprpVersion >= 0 {
+		add("sprp_version", sprpVersion)
+	} else {
+		add("sprp_version", nil)
+	}
+	add("static_prop_count", len(spProps))
+	add("static_prop_models", len(spNames))
+
+	solidByModel := map[string]map[int]struct{}{}
+	skinsByModel := map[string]map[int]struct{}{}
+	for _, sp := range spProps {
+		if sp.propType < 0 || sp.propType >= len(spNames) {
+			continue
+		}
+		m := spNames[sp.propType]
+		if solidByModel[m] == nil {
+			solidByModel[m] = map[int]struct{}{}
+		}
+		solidByModel[m][sp.solid] = struct{}{}
+		if skinsByModel[m] == nil {
+			skinsByModel[m] = map[int]struct{}{}
+		}
+		skinsByModel[m][sp.skin] = struct{}{}
+	}
+
+	models := map[string][]string{}
+	for _, m := range spNames {
+		models[m] = append(models[m], "prop_static")
+	}
+	for i, e := range ents {
+		cls := strings.ToLower(getKV(e, "classname"))
+		for _, kv := range e {
+			if !strings.HasSuffix(strings.ToLower(strings.TrimSpace(kv.Val)), ".mdl") {
+				continue
+			}
+			skip := false
+			for _, prefix := range []string{"info_", "logic_", "path_", "keyframe_", "game_", "filter_"} {
+				if strings.HasPrefix(cls, prefix) {
+					skip = true
+					break
+				}
+			}
+			if skip {
+				continue
+			}
+			mdl := normAssetPath(kv.Val)
+			skin := 0
+			if s := getKVDefault(e, "skin", "0"); s != "" && auditSignedDigits(s) {
+				if n, err := strconv.Atoi(s); err == nil {
+					skin = n
+				}
+			}
+			if skinsByModel[mdl] == nil {
+				skinsByModel[mdl] = map[int]struct{}{}
+			}
+			skinsByModel[mdl][skin] = struct{}{}
+			tn := getKV(e, "targetname")
+			ref := fmt.Sprintf("%s#%d", cls, i)
+			if tn != "" {
+				ref += " '" + tn + "'"
+			}
+			if strings.ToLower(kv.Key) != "model" {
+				ref += " [" + kv.Key + "]"
+			}
+			models[mdl] = append(models[mdl], ref)
+		}
+	}
+	add("model_count", len(models))
+
+	physClasses := []string{"prop_physics", "prop_physics_multiplayer", "prop_physics_override", "prop_ragdoll", "func_physbox"}
+	mdlNames := make([]string, 0, len(models))
+	for m := range models {
+		mdlNames = append(mdlNames, m)
+	}
+	sort.Strings(mdlNames)
+	for _, mdl := range mdlNames {
+		refs := models[mdl]
+		uniq := map[string]struct{}{}
+		for _, r := range refs {
+			uniq[r] = struct{}{}
+		}
+		refList := make([]string, 0, len(uniq))
+		for r := range uniq {
+			refList = append(refList, r)
+		}
+		sort.Strings(refList)
+		ref := strings.Join(refList[:minInt(3, len(refList))], ", ")
+		if len(refList) > 3 {
+			ref += fmt.Sprintf(" (+%d more)", len(refList)-3)
+		}
+
+		src := x.where(mdl, pak)
+		if src == "" {
+			miss("model", mdl, ref, "")
+			continue
+		}
+		stem := strings.TrimSuffix(mdl, ".mdl")
+		for _, ext := range []string{".vvd", ".dx90.vtx"} {
+			if x.where(stem+ext, pak) == "" {
+				miss("model_part", stem+ext, ref, "")
+			}
+		}
+		needsPHY := false
+		for _, r := range refs {
+			for _, c := range physClasses {
+				if strings.HasPrefix(r, c) {
+					needsPHY = true
+					break
+				}
+			}
+			if needsPHY {
+				break
+			}
+		}
+		if _, solid6 := solidByModel[mdl][6]; solid6 {
+			needsPHY = true
+		}
+		if needsPHY && x.where(stem+".phy", pak) == "" {
+			miss("model_phy", stem+".phy", ref, "prop_physics/solid static prop without collision model")
+		}
+		if src != "pak" {
+			continue
+		}
+		data := pak.get(mdl)
+		cands := parseMdlMaterials(data)
+		per := map[string][]string{}
+		perOrder := []string{}
+		for _, c := range cands {
+			base := c
+			if i := strings.LastIndexByte(base, '/'); i >= 0 {
+				base = base[i+1:]
+			}
+			if _, seen := per[base]; !seen {
+				perOrder = append(perOrder, base)
+			}
+			per[base] = append(per[base], c)
+		}
+		skins := skinsByModel[mdl]
+		if skins == nil {
+			skins = map[int]struct{}{0: {}}
+		}
+		used := usedTextures(data, skins)
+		for _, tex := range perOrder {
+			cs := per[tex]
+			if used != nil {
+				if _, ok := used[strings.TrimSuffix(tex, ".vmt")]; !ok {
+					continue
+				}
+			}
+			found := make([]string, 0, len(cs))
+			for _, c := range cs {
+				if x.where(c, pak) != "" {
+					found = append(found, c)
+				}
+			}
+			if len(found) == 0 {
+				miss("model_material", cs[0], fmt.Sprintf("%s (%d $cdmaterials dirs tried)", mdl, len(cs)), "")
+				continue
+			}
+			for _, c := range found {
+				if _, done := visited[c]; done {
+					continue
+				}
+				visited[c] = struct{}{}
+				if x.where(c, pak) != "pak" {
+					continue
+				}
+				_, keys := parseVMTOrdered(pak.get(normAssetPath(c)))
+				for _, kv := range keys {
+					if _, isTex := auditTexKeys[kv.Key]; !isTex || kv.Val == "" || auditNoTexValue(kv.Val) {
+						continue
+					}
+					t := auditTexPath(kv.Val)
+					if x.where(t, pak) == "" {
+						miss("texture", t, c+" ["+kv.Key+"] (model "+mdl+")", "")
+					}
+				}
+			}
+		}
+	}
+
+	// ---- sounds
+	sndChecked := 0
+	for _, ref := range auditSoundRefs(ents) {
+		path, src := x.resolveSound(ref.value, pak, pakSS)
+		if path == "" {
+			continue
+		}
+		sndChecked++
+		switch src {
+		case "":
+			miss("sound", path, ref.desc+" ["+ref.key+"]", "")
+		case "unresolved":
+			miss("sound_unresolved", path, ref.desc+" ["+ref.key+"]", "soundscript list unavailable")
+		}
+	}
+	for i, e := range ents {
+		cls := strings.ToLower(getKV(e, "classname"))
+		if cls != "env_soundscape" && cls != "env_soundscape_triggerable" && cls != "env_soundscape_proxy" {
+			continue
+		}
+		sc := strings.ToLower(strings.TrimSpace(getKV(e, "soundscape")))
+		if sc == "" {
+			continue
+		}
+		_, packed := pakScapes[sc]
+		_, stock := x.scapeNames[sc]
+		if packed || stock {
+			continue
+		}
+		note := ""
+		if !x.scapeOK {
+			note = "stock soundscape list unavailable"
+		}
+		miss("soundscape", sc, fmt.Sprintf("%s#%d '%s'", cls, i, getKV(e, "targetname")), note)
+	}
+	for _, pth := range pak.order {
+		if !strings.HasPrefix(pth, "scripts/soundscapes") || !strings.HasSuffix(pth, ".txt") {
+			continue
+		}
+		txt := latin1(pak.get(pth))
+		for _, m := range auditSoundscapeWaveRe.FindAllStringSubmatch(txt, -1) {
+			path, src := x.resolveSound(m[1], pak, pakSS)
+			sndChecked++
+			if path != "" && src == "" {
+				miss("sound", path, pth+" wave", "")
+			}
+		}
+	}
+	add("sounds_checked", sndChecked)
+
+	// ---- particles
+	partChecked := 0
+	for i, e := range ents {
+		if strings.ToLower(getKV(e, "classname")) != "info_particle_system" {
+			continue
+		}
+		ef := strings.TrimSpace(getKV(e, "effect_name"))
+		if ef == "" {
+			continue
+		}
+		partChecked++
+		needle := auditLowerBytes([]byte(ef))
+		found := false
+		for _, blob := range pakPCF {
+			if bytesContains(blob, needle) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			for _, blob := range x.pcfBlobs {
+				if bytesContains(blob, needle) {
+					found = true
+					break
+				}
+			}
+		}
+		if found {
+			continue
+		}
+		kind := "particle"
+		note := ""
+		if !x.pcfOK {
+			kind = "particle_unresolved"
+			note = "stock .pcf files unreadable on this server"
+		}
+		miss(kind, ef, fmt.Sprintf("info_particle_system#%d '%s'", i, getKV(e, "targetname")), note)
+	}
+	add("particles_checked", partChecked)
+
+	missingPairs := make([]any, 0, len(missing))
+	for _, m := range missing {
+		missingPairs = append(missingPairs, obj(
+			"kind", m.kind, "asset", m.asset, "ref", m.ref,
+			"in_css", m.inCSS, "note", m.note,
+		))
+	}
+	add("missing", jArray(missingPairs))
+
+	// ---- FastDL
+	if o.fastdl != "" {
+		add("fastdl", auditFastDL(o, ported, st))
+	}
+
+	// ---- CS:S original
+	if original != "" {
+		add("orig", auditOriginal(original))
+	}
+
+	add("content_index", obj(
+		"tf", len(x.tf.paths()),
+		"hl2", len(x.hl2.paths()),
+		"css", len(x.css),
+		"loose", len(x.loose),
+		"soundscripts", len(x.ssNames),
+		"soundscripts_ok", x.ssOK,
+		"soundscapes", len(x.scapeNames),
+		"soundscapes_ok", x.scapeOK,
+		"pcf_ok", x.pcfOK,
+		"pcf_files", len(x.pcfBlobs),
+	))
+	return jObject{pairs: p}
 }
 
-func uniquePakDirs(names []string) []string {
+// auditEntityArray renders the entity lump as [[["key","value"], ...], ...].
+func auditEntityArray(ents []kvList) jArray {
+	out := make(jArray, 0, len(ents))
+	for _, ent := range ents {
+		row := make(jArray, 0, len(ent))
+		for _, kv := range ent {
+			row = append(row, jArray{kv.Key, kv.Val})
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+func mustLump(b *bspFile, idx int) []byte {
+	raw, err := b.readLumpUncompressed(idx)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
+
+func auditWhereOrNull(src string) any {
+	if src == "" {
+		return nil
+	}
+	return src
+}
+
+// auditPakDirs is the set of materials/maps/<dir> prefixes the pak ships.
+func auditPakDirs(names []string) []string {
 	set := map[string]struct{}{}
 	for _, p := range names {
 		p = normAssetPath(p)
-		if strings.HasPrefix(p, "materials/maps/") {
-			parts := strings.Split(p, "/")
-			if len(parts) >= 3 {
-				set[strings.Join(parts[:3], "/")] = struct{}{}
-			}
+		if !strings.HasPrefix(p, "materials/maps/") {
+			continue
 		}
+		parts := strings.Split(p, "/")
+		if len(parts) > 3 {
+			parts = parts[:3]
+		}
+		set[strings.Join(parts, "/")] = struct{}{}
 	}
 	out := make([]string, 0, len(set))
 	for v := range set {
@@ -237,13 +686,14 @@ func uniquePakDirs(names []string) []string {
 	return out
 }
 
-func filterPakNamed(names []string) []string {
+var auditPakNamedRe = regexp.MustCompile(`^(scripts/soundscapes_|maps/.*_(particles|level_sounds)\.txt|maps/.*\.nav|scripts/.*\.txt|particles/)`)
+
+// auditPakNamed lists the pak entries whose names matter to the server.
+func auditPakNamed(names []string) []string {
 	out := []string{}
 	for _, p := range names {
 		p = normAssetPath(p)
-		if strings.HasPrefix(p, "scripts/soundscapes_") ||
-			strings.HasPrefix(p, "maps/") && strings.HasSuffix(p, "_particles.txt") ||
-			strings.HasPrefix(p, "particles/") {
+		if auditPakNamedRe.MatchString(p) {
 			out = append(out, p)
 		}
 	}
@@ -251,102 +701,142 @@ func filterPakNamed(names []string) []string {
 	return out
 }
 
-type auditMissing struct {
-	Kind  string `json:"kind"`
-	Asset string `json:"asset"`
-	Ref   string `json:"ref"`
-	InCSS bool   `json:"in_css"`
-	Note  string `json:"note"`
+func kvLookup(keys []kvPair, key string) (string, bool) {
+	for _, kv := range keys {
+		if kv.Key == key {
+			return kv.Val, true
+		}
+	}
+	return "", false
 }
 
-func collectBasicMissing(ents []kvList, bsp *bspFile, pak *pakEntries, tf2Root string) []auditMissing {
-	have := map[string]struct{}{}
-	if pak != nil {
-		for _, p := range pak.order {
-			have[normAssetPath(p)] = struct{}{}
+func auditNoTexValue(v string) bool {
+	low := strings.ToLower(v)
+	for _, prefix := range auditNoTexPrefixes {
+		if strings.HasPrefix(low, prefix) {
+			return true
 		}
 	}
-	if tf2Root != "" {
-		dirs := []string{}
-		for _, sub := range []string{"tf", "hl2"} {
-			matches, _ := filepath.Glob(filepath.Join(tf2Root, sub, "*_dir.vpk"))
-			sort.Strings(matches)
-			dirs = append(dirs, matches...)
-		}
-		if len(dirs) > 0 {
-			set, err := openVPKSet(dirs)
-			if err == nil {
-				defer set.close()
-				for _, p := range set.paths() {
-					have[normAssetPath(p)] = struct{}{}
-				}
-			}
-		}
-		base := filepath.Join(tf2Root, "tf")
-		_ = filepath.Walk(base, func(path string, info os.FileInfo, err error) error {
-			if err == nil && info != nil && !info.IsDir() {
-				rel, relErr := filepath.Rel(base, path)
-				if relErr == nil {
-					have[normAssetPath(filepath.ToSlash(rel))] = struct{}{}
-				}
-			}
-			return nil
-		})
-	}
-	brush, _ := bsp.extractBrushMaterials()
-	entModels, entMats, _ := collectEntityAssets(ents)
-	sprp, _ := bsp.extractSprpModels()
-	mats := map[string]struct{}{}
-	for p := range brush {
-		mats[normAssetPath(p)] = struct{}{}
-	}
-	for p := range entMats {
-		mats[normAssetPath(p)] = struct{}{}
-	}
-	models := map[string]struct{}{}
-	for p := range entModels {
-		models[normAssetPath(p)] = struct{}{}
-	}
-	for p := range sprp {
-		models[normAssetPath(p)] = struct{}{}
-	}
-	out := []auditMissing{}
-	for p := range mats {
-		if !strings.HasSuffix(p, ".vmt") {
-			p += ".vmt"
-		}
-		if _, ok := have[p]; !ok {
-			out = append(out, auditMissing{Kind: "material", Asset: p, Ref: "world/entity", InCSS: false})
-		}
-	}
-	for p := range models {
-		if _, ok := have[p]; !ok {
-			out = append(out, auditMissing{Kind: "model", Asset: p, Ref: "entity/static prop", InCSS: false})
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Kind != out[j].Kind {
-			return out[i].Kind < out[j].Kind
-		}
-		return out[i].Asset < out[j].Asset
-	})
-	return out
+	return false
 }
 
-func uniqueEntityAndSprpModels(ents []kvList, bsp *bspFile) []string {
-	set := map[string]struct{}{}
-	em, _, _ := collectEntityAssets(ents)
-	sm, _ := bsp.extractSprpModels()
-	for p := range em {
-		set[normAssetPath(p)] = struct{}{}
+func auditSignedDigits(s string) bool {
+	s = strings.TrimPrefix(s, "-")
+	return auditAllDigits(s)
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
 	}
-	for p := range sm {
-		set[normAssetPath(p)] = struct{}{}
+	return b
+}
+
+func bytesContains(haystack, needle []byte) bool {
+	if len(needle) == 0 {
+		return true
 	}
-	out := make([]string, 0, len(set))
-	for p := range set {
-		out = append(out, p)
+	if len(needle) > len(haystack) {
+		return false
 	}
-	sort.Strings(out)
-	return out
+	for i := 0; i+len(needle) <= len(haystack); i++ {
+		if bytesEqual(haystack[i:i+len(needle)], needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// pyMtime is st_mtime as CPython reports it on Windows: whole seconds as a
+// float plus the sub-second part divided by 1e9. Doing it in one step
+// (float64(UnixNano())/1e9) rounds differently for about a quarter of all
+// timestamps, which changes the last digit of the value written to the JSON.
+func pyMtime(info os.FileInfo) float64 {
+	t := info.ModTime()
+	return float64(t.Unix()) + float64(t.Nanosecond())/1e9
+}
+
+// auditFastDL checks the map's FastDL .bz2: presence, age against the BSP and,
+// unless --no-bz2-hash, whether it unpacks to the same bytes.
+func auditFastDL(o auditCollectOptions, ported string, bspInfo os.FileInfo) jObject {
+	bz := filepath.Join(o.fastdl, "maps", filepath.Base(ported)+".bz2")
+	info, err := os.Stat(bz)
+	if err != nil {
+		p := []any{"exists", false}
+		return jObject{pairs: p}
+	}
+	p := []any{"exists", true}
+	p = append(p, "mtime", pyMtime(info))
+	p = append(p, "older_than_bsp", info.ModTime().Before(bspInfo.ModTime()))
+	if !o.noBz2Hash {
+		if h1, n1, err := md5OfBzip2(bz); err == nil {
+			if h2, err := md5OfFile(ported); err == nil {
+				p = append(p, "matches_bsp", h1 == h2)
+				p = append(p, "bz2_unpacked_size", int64(n1))
+			}
+		}
+	}
+	return jObject{pairs: p}
+}
+
+func md5OfBzip2(path string) (string, int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	h := md5.New()
+	n, err := io.Copy(h, bzip2.NewReader(f))
+	if err != nil {
+		return "", 0, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), int(n), nil
+}
+
+func md5OfFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := md5.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// auditOriginal re-reads the CS:S map the ported one came from, so the report
+// can diff entity holes.
+func auditOriginal(original string) jObject {
+	op := filepath.Clean(original)
+	info, err := os.Stat(op)
+	if err != nil || info.IsDir() {
+		return obj("bsp", filepath.Base(op), "error", "not found")
+	}
+	bsp, err := parseBSPFile(op)
+	if err != nil {
+		return obj("bsp", filepath.Base(op), "error", err.Error())
+	}
+	raw, err := bsp.readLumpUncompressed(lumpEntities)
+	if err != nil {
+		return obj("bsp", filepath.Base(op), "error", err.Error())
+	}
+	return obj(
+		"bsp", filepath.Base(op),
+		"entities", auditEntityArray(parseEntities(raw)),
+		"bsp_size", info.Size(),
+	)
+}
+
+func bytesEqual(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

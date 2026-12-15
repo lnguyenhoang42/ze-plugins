@@ -5,7 +5,7 @@ package main
 // The Python tools use the third-party "vpk" package; a static Go binary cannot
 // depend on that, so the format is read here directly. v1 and v2 directory
 // files are supported, including entries embedded in the directory file and
-// entries stored in numbered archive_NNN.vpk siblings.
+// entries stored in numbered <pak>_NNN.vpk siblings.
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const vpkSignature = 0x55aa1234
@@ -30,6 +31,7 @@ type vpkEntry struct {
 // vpkArchive is an opened *_dir.vpk.
 type vpkArchive struct {
 	dir      string
+	prefix   string // "<pak>" of "<pak>_dir.vpk", used for the numbered siblings
 	file     *os.File
 	dataBase int64
 	entries  map[string]*vpkEntry
@@ -78,6 +80,7 @@ func openVPK(path string) (*vpkArchive, error) {
 
 	a := &vpkArchive{
 		dir:      filepath.Dir(path),
+		prefix:   strings.TrimSuffix(filepath.Base(path), "_dir.vpk"),
 		file:     f,
 		dataBase: headerSize + treeSize,
 		entries:  make(map[string]*vpkEntry, 4096),
@@ -181,7 +184,7 @@ func (a *vpkArchive) read(relPath string) []byte {
 	if e.archiveIndex == 0x7fff {
 		f = a.file
 	} else {
-		p := filepath.Join(a.dir, fmt.Sprintf("archive_%03d.vpk", e.archiveIndex))
+		p := filepath.Join(a.dir, fmt.Sprintf("%s_%03d.vpk", a.prefix, e.archiveIndex))
 		var err error
 		f, err = os.Open(p)
 		if err != nil {
