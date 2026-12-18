@@ -11,6 +11,8 @@ Deploys touch a live server, so this skill is mostly about what **not** to do. I
 
 ## Boundaries (read before any command)
 
+- **Confirm with the owner before deploying, restarting or stopping anything.** Say what you will deploy
+  and whether the server will restart, and wait for a yes.
 - **Never touch `start.sh`.** Not to edit it, not to run it, not to "restart cleanly".
 - **Never kill the tmux session `tf2`.** If the server must reload, use `sm plugins reload`, `sm_map`, or
   the map's natural change — not tmux, not a process kill.
@@ -36,7 +38,21 @@ Deploys touch a live server, so this skill is mostly about what **not** to do. I
 - Note the version you are replacing (`sm plugins list` on the server), so a rollback is a known state.
 - If any **BSP** changes (port or entity patch), back up the originals to `~/rlze_map_backups/` first.
 
-## Step 2 — wipe the generated cvar configs
+## Step 2 — back up what is live
+
+Before anything is overwritten, copy the current plugins, sources and configs into a dated folder:
+
+```
+B=~/rlze_backup_<what>_$(date +%Y%m%d_%H%M%S); mkdir -p "$B"
+cd ~/tf2server/tf/addons/sourcemod
+cp -a plugins scripting configs/redline_ze "$B"/
+cp -a ~/tf2server/tf/cfg/sourcemod/redline_ze_*.cfg "$B"/ 2>/dev/null || true
+```
+
+`<what>` is a short name for the change (e.g. `playtest6`). Note the folder name in your hand-off so a
+rollback is one copy away.
+
+## Step 3 — wipe the generated cvar configs
 
 ```
 rm tf/cfg/sourcemod/redline_ze_*.cfg
@@ -45,7 +61,7 @@ rm tf/cfg/sourcemod/redline_ze_*.cfg
 This is needed and expected: the plugins regenerate them with any new defaults on load. Do not edit them by
 hand instead — a stale value outlives the release that changed it.
 
-## Step 3 — upload
+## Step 4 — upload
 
 Upload `addons/sourcemod/scripting/` (sources + the vendored `include/ripext*`) and
 `addons/sourcemod/configs/redline_ze/`.
@@ -54,7 +70,7 @@ Upload `addons/sourcemod/scripting/` (sources + the vendored `include/ripext*`) 
 `rsync --delete` or a manual copy, exclude it explicitly. Verify after the upload that its mtime is
 unchanged.
 
-## Step 4 — compile on the server (8 plugins, zero warnings)
+## Step 5 — compile on the server (8 plugins, zero warnings)
 
 ```
 cd ~/tf2server/tf/addons/sourcemod/scripting
@@ -64,7 +80,7 @@ for sp in rlze_*.sp; do ./spcomp64 "$sp" -E -i include -o "../plugins/${sp%.sp}.
 Any warning is a failure — stop and fix locally, do not ship a warning-tolerant build. Expect exactly eight
 `.smx` files, all rebuilt.
 
-## Step 5 — load and verify
+## Step 6 — load and verify
 
 - `sm plugins list` → all 8 Redline plugins **Running**, same version, matching `RLZE_VERSION` and the README
   badge.
@@ -75,7 +91,7 @@ Any warning is a failure — stop and fix locally, do not ship a warning-toleran
 - If any BSP changed: `bash tools/fastdl_sync.sh` and every map must print `OK` or `REBUILT`
   (`--check` only reports).
 
-## Step 6 — hand off
+## Step 7 — hand off
 
 Point the user at `RELEASE_TEST.md` for the manual pass. Deploy is not "done" because the plugins loaded;
 it is done when the manual checklist is ticked.

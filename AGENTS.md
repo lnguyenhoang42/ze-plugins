@@ -40,7 +40,6 @@ The skills, each self-contained:
 
 | ID | Use it for |
 |---|---|
-| `parallel-audit-sweep` | read-only fan-out over map profiles / plugins / tools, merged and verified in one serial pass (works without subagents, serially) |
 | `release-cut` | version bump, CHANGELOG, README badge and What's New, `check_versions.py`, tagging |
 | `port-map` | porter pipeline, profile review, profile + BSP validation, entity patches, FastDL, mapcycle |
 | `deploy-vps` | upload, server compile, verify — with the destructive-action boundaries stated up front |
