@@ -207,7 +207,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_kb_approach_brake` | `1.0` | Share of a Zombie's run toward the shooter cancelled on each hit (`1.0` = full stop, `0` = none). |
 | `sm_rlze_kamikaze_kb_scale` | `0.25` | Knockback multiplier for the Kamikaze (grenade) taunt explosion. |
 | `sm_rlze_size_push_fix` | `1` | TF2 pushes a smaller player harder (push = damage x standard hull volume / own hull volume), so at `0.72` scale every push was ~2.7x stock. `1` = put self blasts (both teams, Caber included) and hits from other players back to stock-size pushes. |
-| `sm_rlze_blastjump_scale` | `1.0` | Extra multiplier on Survivor rocket/sticky jump impulse on top of the size fix (`1.0` = stock height; the old `0.40` was mostly undoing the size effect). |
+| `sm_rlze_blastjump_scale` | `1.0` | Extra multiplier on Survivor rocket/sticky jump impulse on top of the size fix (`1.0` = stock height. The old `0.40` was applied after TF2's 1000 cap, so jumps were well below stock height; lower it again if stage skips come back). |
 | `sm_rlze_bow_self_damage` | `15.0` | Damage a Survivor Sniper takes from their own exploding arrow (halved at the blast edge). |
 | `sm_rlze_whip_self_only` | `1` | Disciplinary Action: only the player swinging it gets the speed boost, and hitting an enemy boosts them too. |
 | `sm_rlze_whip_enemy_boost_time` | `3.6` | Seconds of whip speed boost for hitting an enemy (`0` = none). |
