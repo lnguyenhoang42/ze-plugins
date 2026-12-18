@@ -212,10 +212,10 @@ public void OnPluginStart()
     g_cvAlphaSpawnStun    = CreateConVar("sm_rlze_alpha_spawn_stun", "3.0", "Seconds Alpha Zombies are stunned and ubered after spawning, giving Survivors a head start (0 = off).", _, true, 0.0, true, 20.0);
     g_cvStripSpawnRooms   = CreateConVar("sm_rlze_strip_spawnrooms", "1", "At the outbreak, remove BLU respawn rooms / visualizers and disable every resupply cabinet so Survivors can't hide or refill.", _, true, 0.0, true, 1.0);
 
-    g_cvInfectShareDemo   = CreateConVar("sm_rlze_infect_share_demo", "0.35", "Survivor Demoman defense: share of their max overhealed HP one Zombie melee hit takes (1.0 = turns at once). A hit that would reach 0 HP infects.", _, true, 0.05, true, 1.0);
-    g_cvInfectShareSpy    = CreateConVar("sm_rlze_infect_share_spy", "0.50", "Survivor Spy defense: share of their max overhealed HP one Zombie melee hit takes (1.0 = turns at once).", _, true, 0.05, true, 1.0);
-    g_cvInfectShareZSpy   = CreateConVar("sm_rlze_infect_share_zspy", "0.50", "Zombie Spy melee hit (not a backstab) on any other Survivor: share of their max overhealed HP it takes (0.50 = 2 hits). A backstab always infects at once.", _, true, 0.05, true, 1.0);
-    g_cvInfectShareZSpyDefense = CreateConVar("sm_rlze_infect_share_zspy_defense", "0.35", "Zombie Spy melee hit (not a backstab) on a Survivor Demoman or Spy: share of their max overhealed HP it takes.", _, true, 0.05, true, 1.0);
+    g_cvInfectShareDemo   = CreateConVar("sm_rlze_infect_share_demo", "0.35", "Survivor Demoman defense: share of their max HP one Zombie melee hit takes (1.0 = turns at once). A hit that would reach 0 HP infects.", _, true, 0.05, true, 1.0);
+    g_cvInfectShareSpy    = CreateConVar("sm_rlze_infect_share_spy", "0.50", "Survivor Spy defense: share of their max HP one Zombie melee hit takes (1.0 = turns at once).", _, true, 0.05, true, 1.0);
+    g_cvInfectShareZSpy   = CreateConVar("sm_rlze_infect_share_zspy", "0.50", "Zombie Spy melee hit (not a backstab) on any other Survivor: share of their max HP it takes (0.50 = 2 hits). A backstab always infects at once.", _, true, 0.05, true, 1.0);
+    g_cvInfectShareZSpyDefense = CreateConVar("sm_rlze_infect_share_zspy_defense", "0.35", "Zombie Spy melee hit (not a backstab) on a Survivor Demoman or Spy: share of their max HP it takes.", _, true, 0.05, true, 1.0);
 
     g_cvClassChangeAlpha  = CreateConVar("sm_rlze_class_change_alpha", "20", "Seconds after spawning in which an Alpha Zombie can change class on the spot, once (0 = off).", _, true, 0.0, true, 60.0);
     g_cvClassChangeZombie = CreateConVar("sm_rlze_class_change_zombie", "5", "Seconds after spawning or turning in which a regular Zombie can change class on the spot, once (0 = off).", _, true, 0.0, true, 60.0);
@@ -1433,12 +1433,13 @@ public Action OnClientTakeDamage(int victim, int &attacker, int &inflictor, floa
         return Plugin_Continue;
     }
 
-    // Otakutf style: a Zombie melee hit takes a share of the Survivor's max overhealed HP, and a hit
+    // Otakutf style: a Zombie melee hit takes a share of the Survivor's max HP, and a hit
     // that would take them to 0 HP turns them. Most hits are a full share, so they turn at once;
     // Survivor Demomen and Spies have a defense (a smaller share), and Zombie Spies hit softer unless
-    // they backstab. The share counts the max overhealed HP, so overheal alone can't add a hit.
+    // they backstab. The share counts the class's base max HP (Demo 175 at 35% = 3 hits, Spy 125 at
+    // 50% = 2 hits), so the agreed hit counts hold from normal health; overheal adds a hit at most.
     float share = GetZombieHitShare(attacker, victim, damagecustom);
-    float hit = float(GetMaxOverhealHP(victim)) * share;
+    float hit = float(GetBaseMaxHP(victim)) * share;
     int health = GetClientHealth(victim);
 
     // A Survivor Spy with the Dead Ringer out feigns instead of turning (a backstab still turns them)
@@ -1513,7 +1514,7 @@ float GetZombieHitShare(int attacker, int victim, int damagecustom)
 }
 
 // TF2's overheal cap: 1.5x max health, rounded down to a multiple of 5 (Scout 185, Soldier 300, Heavy 450).
-int GetMaxOverhealHP(int client)
+int GetBaseMaxHP(int client)
 {
     int maxHealth = 0;
     int res = GetPlayerResourceEntity();
@@ -1525,8 +1526,7 @@ int GetMaxOverhealHP(int client)
     {
         maxHealth = GetEntProp(client, Prop_Data, "m_iMaxHealth");
     }
-    int overheal = (RoundToFloor(float(maxHealth) * 1.5) / 5) * 5;
-    return (overheal > 0) ? overheal : 1;
+    return (maxHealth > 0) ? maxHealth : 1;
 }
 
 public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)

@@ -1525,7 +1525,7 @@ void AddHumanClassLines(Panel panel, TFClassType cls)
         case TFClass_DemoMan:
         {
             AddInfoLine(panel, "- The Sticky Jumper is swapped for the stock launcher.");
-            AddInfoLine(panel, "- Defense: a Zombie hit takes %d%% of your overhealed HP", RoundToNearest(GetCvarFloat("sm_rlze_infect_share_demo", 0.35) * 100.0));
+            AddInfoLine(panel, "- Defense: a Zombie hit takes %d%% of your max HP", RoundToNearest(GetCvarFloat("sm_rlze_infect_share_demo", 0.35) * 100.0));
             AddInfoLine(panel, "  instead of turning you (a backstab still does).");
         }
         case TFClass_Heavy:
@@ -1568,7 +1568,7 @@ void AddHumanClassLines(Panel panel, TFClassType cls)
             AddInfoLine(panel, "- Hold the Sapper, press R or M1 on the ground to plant");
             AddInfoLine(panel, "  a Freeze Tripmine (%d per round).", g_cvSpyMinesMax.IntValue);
             AddInfoLine(panel, "- Backstab: %d damage. Spy-cicle: 350 + freeze.", RoundToNearest(GetCvarFloat("sm_rlze_backstab_damage", 600.0)));
-            AddInfoLine(panel, "- Defense: a Zombie hit takes %d%% of your overhealed HP", RoundToNearest(GetCvarFloat("sm_rlze_infect_share_spy", 0.50) * 100.0));
+            AddInfoLine(panel, "- Defense: a Zombie hit takes %d%% of your max HP", RoundToNearest(GetCvarFloat("sm_rlze_infect_share_spy", 0.50) * 100.0));
             AddInfoLine(panel, "  instead of turning you. Dead Ringer ready: you feign, never turn.");
             AddInfoLine(panel, "- Cloak lasts %d%% of normal. Cloak and Dagger is disabled.", RoundToNearest(g_cvCloakTimeScale.FloatValue * 100.0));
         }
@@ -1624,7 +1624,7 @@ void AddZombieClassLines(Panel panel, TFClassType cls)
         {
             AddInfoLine(panel, "- You keep the Invis Watch / Dead Ringer (cloak lasts %d%% of normal).", RoundToNearest(g_cvCloakTimeScale.FloatValue * 100.0));
             AddInfoLine(panel, "- Knocked back 10%% more. A backstab infects at once;");
-            AddInfoLine(panel, "  other hits take %d%% of a Survivor's overhealed HP.", RoundToNearest(GetCvarFloat("sm_rlze_infect_share_zspy", 0.50) * 100.0));
+            AddInfoLine(panel, "  other hits take %d%% of a Survivor's max HP.", RoundToNearest(GetCvarFloat("sm_rlze_infect_share_zspy", 0.50) * 100.0));
         }
     }
     AddInfoLine(panel, "- Zombies take no fall damage.");

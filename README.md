@@ -162,7 +162,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_zm_mode` | `-1` | ZM survival rules: Survivors win when the round timer runs out and Zombies respawn without a life limit. `-1` = on for `zm_*` maps only, `0` = off, `1` = on (a map profile can force it). |
 | `sm_rlze_zm_roundtime` | `240` | Round length in seconds in ZM mode when the map doesn't set its own (`roundtime_new`). |
 | `sm_rlze_zm_zombie_lives` | `0` | Max lives per round for every Zombie in ZM mode (`0` = infinite). |
-| `sm_rlze_infect_share_demo` | `0.35` | Survivor Demoman defense: a Zombie melee hit takes this share of their max overhealed HP instead of turning them; a hit that would reach 0 HP turns them. |
+| `sm_rlze_infect_share_demo` | `0.35` | Survivor Demoman defense: a Zombie melee hit takes this share of their max HP instead of turning them; a hit that would reach 0 HP turns them. |
 | `sm_rlze_infect_share_spy` | `0.50` | Survivor Spy defense, the same way. With the Dead Ringer ready they feign instead of turning. |
 | `sm_rlze_infect_share_zspy` | `0.50` | A Zombie Spy hit (not a backstab) on any other Survivor takes this share (2 hits). A backstab always turns at once. |
 | `sm_rlze_infect_share_zspy_defense` | `0.35` | A Zombie Spy hit (not a backstab) on a Survivor Demoman or Spy. |
@@ -207,7 +207,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_kb_approach_brake` | `1.0` | Share of a Zombie's run toward the shooter cancelled on each hit (`1.0` = full stop, `0` = none). |
 | `sm_rlze_kamikaze_kb_scale` | `0.25` | Knockback multiplier for the Kamikaze (grenade) taunt explosion. |
 | `sm_rlze_size_push_fix` | `1` | TF2 pushes a smaller player harder (push = damage x standard hull volume / own hull volume), so at `0.72` scale every push was ~2.7x stock. `1` = put self blasts (both teams, Caber included) and hits from other players back to stock-size pushes. |
-| `sm_rlze_blastjump_scale` | `1.0` | Extra multiplier on Survivor rocket/sticky jump impulse on top of the size fix (`1.0` = stock height. The old `0.40` was applied after TF2's 1000 cap, so jumps were well below stock height; lower it again if stage skips come back). |
+| `sm_rlze_blastjump_scale` | `0.5` | Extra multiplier on Survivor rocket/sticky jump impulse on top of the size fix (`1.0` = stock height; `0.5` is about the height of earlier playtests, so no stage skips). |
 | `sm_rlze_bow_self_damage` | `15.0` | Damage a Survivor Sniper takes from their own exploding arrow (halved at the blast edge). |
 | `sm_rlze_whip_self_only` | `1` | Disciplinary Action: only the player swinging it gets the speed boost, and hitting an enemy boosts them too. |
 | `sm_rlze_whip_enemy_boost_time` | `3.6` | Seconds of whip speed boost for hitting an enemy (`0` = none). |
