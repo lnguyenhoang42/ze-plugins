@@ -28,6 +28,23 @@ When in doubt, prefer the existing code's patterns over new inventions.
 | `.github/workflows/build.yml` | CI: profile validation, Python tests, pinned 64-bit compile, package, tag release |
 | `README.md` / `CHANGELOG.md` / `RELEASE_TEST.md` | Player-facing docs / release notes / manual test script |
 
+## Skills
+
+- `.agents/skills/<id>/SKILL.md` — the portable project skills (canonical copies). OpenCode discovers this
+  directory through its `.agents/skills` compatibility source; any other agent can simply read the file.
+- `.claude/skills/<id>/SKILL.md` — Claude Code discovery stubs with the same frontmatter; the body points at
+  the canonical copy so the two cannot drift.
+- If your harness has no skill discovery, open the `SKILL.md` directly: each one is self-contained.
+
+The skills, each self-contained:
+
+| ID | Use it for |
+|---|---|
+| `release-cut` | version bump, CHANGELOG, README badge and What's New, `check_versions.py`, tagging |
+| `port-map` | porter pipeline, profile review, profile + BSP validation, entity patches, FastDL, mapcycle |
+| `deploy-vps` | upload, server compile, verify — with the destructive-action boundaries stated up front |
+| `playtest-triage` | playtest notes and `!bug` / `!suggest` cards → deduped GitHub issues in the template shape |
+
 ## Architecture rules
 
 - `rlze_core` is an optional library (`library redline_ze`). The other 7 plugins `#undef REQUIRE_PLUGIN`
