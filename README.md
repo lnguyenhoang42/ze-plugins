@@ -353,6 +353,53 @@ redline-ze/
 
 ---
 
+## 🗺️ Map Credits
+
+Every map the Redline ZE server runs was made by other people, mostly for Counter-Strike: Source (a few started on CS:GO). `tools/css2tf2_porter.py` converts them to TF2 and adds `_tf2` to the name. The BSP files are not in this repository, only their profiles in `configs/redline_ze/maps/`.
+
+The names below come from each map's own in-game messages, or from its GameBanana or Steam Workshop page.
+
+**In the server's map vote**
+
+| Map | Original author |
+|---|---|
+| `ze_atix_panic_ultimate_v6b` | Based on ATIX's zm_atix_panic, ZE edit by an unknown author |
+| `ze_crashbandicoot_v2` | Unknown (one Steam Workshop note names Dave Brown, not confirmed) |
+| `ze_dust_escape_final` | Jordan06480fr, with Pyro |
+| `ze_elevator_escape` | JB_Gamble |
+| `ze_facility_s3_2` | TacticalWolf |
+| `ze_ffvii_mako_reactor_v5_3` | Hannibal[SPA] (Rafuron) |
+| `ze_industrial_dejavu_v3_3_1` | enviolinador |
+| `ze_infected_tramway_v3_3` | Eugenio "Motanum" Roman |
+| `ze_italy_town_v3` | Unknown |
+| `ze_lila_panic_escape_v3_1` | SlayerDragon |
+| `ze_mario_tower_v4` | Unknown |
+| `ze_metro_world_v1_2` | V0idventure |
+| `ze_minecraft_adventure_v1_2c` | Cuniczek |
+| `ze_mirrors_edge_reborn_v4_3` | Dark Arrow, finished by Hallucinogenic Troll |
+| `ze_no_title` | KizanFlandre |
+| `ze_nuke_v2` | Valve's de_nuke, made into ZE by Obscuri, edited by FreeflySDA |
+| `ze_office_nightmare_v8` | CS_BENKKU |
+| `ze_paranoid_rezurrection_v12_b2` | Hannibal[SPA] |
+| `ze_portal_story_v3_2` | SubDelt@ |
+| `ze_rooftop_reborn_v3_2` | Gargantua, edited by Hallucinogenic Troll |
+| `ze_surf_facility_v2_3` | Eugenio "Motanum" Roman |
+| `ze_winter_bash_v3_b3` | Unknown |
+
+**Installed but not in the vote yet** (admin map menu only)
+
+| Map | Original author |
+|---|---|
+| `ze_atix_helicopter_se` | Based on ATIX's zm_atix_helicopter, SE edit by an unknown author |
+| `ze_best_korea_css2` | Luffaren |
+| `zm_atix_helicopter` | ATIX |
+| `zm_atix_panic_b4` | ATIX (this version uploaded by Mr.KalcifeR) |
+| `zm_krusty_krab_a3` | FireWavezZ |
+
+Know who made one of the unknown maps, or found a mistake? [Open an issue](https://github.com/redline-ze/ze-plugins/issues) or tell us in `#map-requests` on [Discord](https://discord.gg/dJ27rHgCpy). If you made one of these maps and want it off the server, contact us and we'll take it down.
+
+---
+
 ## 📜 License
 
 Licensed under the **GNU General Public License v3.0 (`GPL-3.0`)** — see [`LICENSE`](LICENSE) for full details.

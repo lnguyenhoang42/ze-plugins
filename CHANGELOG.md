@@ -4,6 +4,7 @@ Release notes for Redline ZE. The newest release is also summarised in the [READ
 
 ## Unreleased
 
+* **Map credits (README):** New Map Credits section naming the original author of each ported map, with the unknown ones marked.
 * **Third audit follow-ups (Dec 15, three reviews compared):**
   * **Team menu (`rlze_core`):** After the outbreak, a living Survivor who opens the team menu (picking BLU again or Random) stays a Survivor. It used to turn them into a Zombie on the spot.
   * **Feedback loads without REST in Pawn (`rlze_feedback`):** Its `rip.ext` natives are now marked optional. Before, SourceMod refused to load the plugin when the extension was missing, so even the local log stopped; the "still loads without it" note above was not true until now.
