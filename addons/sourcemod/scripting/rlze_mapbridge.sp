@@ -111,7 +111,7 @@ public void OnPluginStart()
     g_hCvarOriginals = new StringMap();
     g_hMapTunables = new StringMap();
     g_cvGlowEntities        = CreateConVar("sm_rlze_entity_glows", "1", "Spawn glowing Green orbs on usable buttons and highlight shootable breakables Yellow.", _, true, 0.0, true, 1.0);
-    g_cvAnnounceButtons     = CreateConVar("sm_rlze_announce_buttons", "1", "Announce in chat when a Survivor triggers a map switch.", _, true, 0.0, true, 1.0);
+    g_cvAnnounceButtons     = CreateConVar("sm_rlze_announce_buttons", "0", "Announce in chat when a Survivor triggers a map switch (off by default: buttons that can be pressed again spam chat).", _, true, 0.0, true, 1.0);
     g_cvButtonHitRange      = CreateConVar("sm_rlze_button_hit_range", "108.0", "How close (Hammer units, to the nearest edge of the button) a melee swing or shot must be to press a map button.", _, true, 48.0, true, 200.0);
     g_cvZombieButtons       = CreateConVar("sm_rlze_zombie_buttons", "1", "1 = Zombies can press map buttons by hitting them too (CS:S ZE behaviour), 0 = Survivors only. A map profile's human_only_buttons overrides this.", _, true, 0.0, true, 1.0);
     g_cvHudTimers           = CreateConVar("sm_rlze_hud_timers", "1", "Parse map 'say' countdowns into live HUD timers.", _, true, 0.0, true, 1.0);

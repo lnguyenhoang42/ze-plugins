@@ -42,8 +42,13 @@ ConVar g_cvLastHumanUber;
 ConVar g_cvInfectStun;
 ConVar g_cvAlphaSpawnStun;
 ConVar g_cvStripSpawnRooms;
-ConVar g_cvInfectHitsDemo;
-ConVar g_cvInfectHitsSpy;
+ConVar g_cvInfectShareDemo;
+ConVar g_cvInfectShareSpy;
+ConVar g_cvInfectShareZSpy;
+ConVar g_cvInfectShareZSpyDefense;
+ConVar g_cvZombieDrainMelee;
+ConVar g_cvClassChangeSetup;
+ConVar g_cvOutbreakSound;
 ConVar g_cvClassChangeAlpha;
 ConVar g_cvClassChangeZombie;
 ConVar g_cvMinPlayers;
@@ -146,7 +151,7 @@ bool g_bOutOfLives[MAXPLAYERS + 1];
 int  g_iLivesUsed[MAXPLAYERS + 1];
 int  g_iZombieMaxHP[MAXPLAYERS + 1];
 bool g_bWasHumanAtOutbreak[MAXPLAYERS + 1];
-int  g_iInfectHits[MAXPLAYERS + 1];      // Zombie Demoman / Spy melee hits this Survivor has taken
+int  g_iInfectCustomKill;                // damagecustom of the hit being turned into an infection (kill feed icon)
 float g_flClassChangeUntil[MAXPLAYERS + 1]; // a fresh Zombie may switch class in place until then (once)
 float g_flTurnStunUntil[MAXPLAYERS + 1];    // the turn / Alpha spawn stun runs until then (a class change keeps it)
 bool  g_bTurnStunAlpha[MAXPLAYERS + 1];
@@ -200,18 +205,23 @@ public void OnPluginStart()
     g_cvBlockZombieSuicide = CreateConVar("sm_rlze_block_zombie_suicide", "1", "After the outbreak, block kill / explode / spectate for Zombies (0 = off, 1 = Alpha Zombies only, 2 = all Zombies).", _, true, 0.0, true, 2.0);
     g_cvAlphaReplace      = CreateConVar("sm_rlze_alpha_replace", "1", "If the last Zombie leaves (disconnect / spectate) a random Survivor becomes a new Alpha instead of handing the Survivors the round.", _, true, 0.0, true, 1.0);
 
-    g_cvLastHuman         = CreateConVar("sm_rlze_lasthuman", "1", "Buff the last Survivor standing (bonus HP, mini-crits, short uber).", _, true, 0.0, true, 1.0);
+    g_cvLastHuman         = CreateConVar("sm_rlze_lasthuman", "0", "Buff the last Survivor standing (bonus HP, mini-crits, short uber).", _, true, 0.0, true, 1.0);
     g_cvLastHumanHP       = CreateConVar("sm_rlze_lasthuman_hp", "585", "Bonus (overheal) HP given to the last Survivor.", _, true, 0.0, true, 5000.0);
     g_cvLastHumanUber     = CreateConVar("sm_rlze_lasthuman_uber", "2.0", "Seconds of uber given to the last Survivor (0 = none).", _, true, 0.0, true, 10.0);
     g_cvInfectStun        = CreateConVar("sm_rlze_infect_stun", "3.0", "Seconds a Survivor infected in place is stunned (can't move or attack) after turning (0 = off).", _, true, 0.0, true, 10.0);
     g_cvAlphaSpawnStun    = CreateConVar("sm_rlze_alpha_spawn_stun", "3.0", "Seconds Alpha Zombies are stunned and ubered after spawning, giving Survivors a head start (0 = off).", _, true, 0.0, true, 20.0);
     g_cvStripSpawnRooms   = CreateConVar("sm_rlze_strip_spawnrooms", "1", "At the outbreak, remove BLU respawn rooms / visualizers and disable every resupply cabinet so Survivors can't hide or refill.", _, true, 0.0, true, 1.0);
 
-    g_cvInfectHitsDemo    = CreateConVar("sm_rlze_infect_hits_demo", "2", "Melee hits from Zombie Demomen a Survivor takes before turning (every other Zombie class infects in one hit).", _, true, 1.0, true, 10.0);
-    g_cvInfectHitsSpy     = CreateConVar("sm_rlze_infect_hits_spy", "2", "Melee hits from Zombie Spies a Survivor takes before turning (a backstab always infects at once).", _, true, 1.0, true, 10.0);
+    g_cvInfectShareDemo   = CreateConVar("sm_rlze_infect_share_demo", "0.35", "Survivor Demoman defense: share of their max overhealed HP one Zombie melee hit takes (1.0 = turns at once). A hit that would reach 0 HP infects.", _, true, 0.05, true, 1.0);
+    g_cvInfectShareSpy    = CreateConVar("sm_rlze_infect_share_spy", "0.50", "Survivor Spy defense: share of their max overhealed HP one Zombie melee hit takes (1.0 = turns at once).", _, true, 0.05, true, 1.0);
+    g_cvInfectShareZSpy   = CreateConVar("sm_rlze_infect_share_zspy", "0.50", "Zombie Spy melee hit (not a backstab) on any other Survivor: share of their max overhealed HP it takes (0.50 = 2 hits). A backstab always infects at once.", _, true, 0.05, true, 1.0);
+    g_cvInfectShareZSpyDefense = CreateConVar("sm_rlze_infect_share_zspy_defense", "0.35", "Zombie Spy melee hit (not a backstab) on a Survivor Demoman or Spy: share of their max overhealed HP it takes.", _, true, 0.05, true, 1.0);
 
     g_cvClassChangeAlpha  = CreateConVar("sm_rlze_class_change_alpha", "20", "Seconds after spawning in which an Alpha Zombie can change class on the spot, once (0 = off).", _, true, 0.0, true, 60.0);
     g_cvClassChangeZombie = CreateConVar("sm_rlze_class_change_zombie", "5", "Seconds after spawning or turning in which a regular Zombie can change class on the spot, once (0 = off).", _, true, 0.0, true, 60.0);
+    g_cvClassChangeSetup  = CreateConVar("sm_rlze_class_change_setup", "1", "During the setup countdown a Survivor who changes class respawns at once as the new class (full health, back at spawn). Locked at the outbreak.", _, true, 0.0, true, 1.0);
+    g_cvZombieDrainMelee  = CreateConVar("sm_rlze_zombie_drain_melee", "1", "Zombie Heavy GRU / Eviction Notice / Bread Bite: 1 = keep the weapon with its max-health drain turned off, 0 = swap it for stock Fists.", _, true, 0.0, true, 1.0);
+    g_cvOutbreakSound     = CreateConVar("sm_rlze_outbreak_sound", "Announcer.AM_RoundStartRandom", "Game sound played to everyone at the outbreak (empty = none).");
 
     g_cvMinPlayers        = CreateConVar("sm_rlze_min_players", "2", "Players needed on a team at the outbreak for a real round. With fewer, the round is free-roam (no infection, no win) until enough join, then it restarts.", _, true, 2.0, true, 16.0);
 
@@ -323,6 +333,12 @@ public void OnMapStart()
 
     PrecacheSound("vo/nemesis.mp3", true);
     PrecacheSound(SND_LAST_HUMAN, true);
+    char outbreakSnd[BUF_MED];
+    g_cvOutbreakSound.GetString(outbreakSnd, sizeof(outbreakSnd));
+    if (outbreakSnd[0] != '\0')
+    {
+        PrecacheScriptSound(outbreakSnd);
+    }
 
     CreateTimer(1.0, Timer_WinConditionWatchdog, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
     CreateTimer(0.25, Timer_PlayerScaleClamp, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
@@ -536,7 +552,6 @@ void ResetClientState(int client)
     g_iLivesUsed[client] = 0;
     g_iZombieMaxHP[client] = 0;
     g_bWasHumanAtOutbreak[client] = false;
-    g_iInfectHits[client] = 0;
     g_flClassChangeUntil[client] = 0.0;
     g_flTurnStunUntil[client] = 0.0;
     g_bAdminSlain[client] = false;
@@ -731,6 +746,7 @@ void TriggerFirstInfection()
     g_bFirstInfectionDone = true;
     InfectNonSurvivorsAtOutbreak();
     StripSurvivorSpawnRooms();
+    PlayOutbreakSound();
     PrintToChatAll("%s \x07FF4040%d Alpha Zombie%s \x07EBEBEBcrossed the Redline! %s", RLZE_CHAT_TAG, infectedSoFar, (infectedSoFar == 1) ? "" : "s",
         IsZmMode() ? "Hold your ground until the timer runs out!" : "Hold the line and escape!");
 
@@ -739,6 +755,17 @@ void TriggerFirstInfection()
 
     // With very few players the outbreak itself can leave a single Survivor: buff them now
     RequestFrame(Frame_CheckWinConditions);
+}
+
+void PlayOutbreakSound()
+{
+    char snd[BUF_MED];
+    g_cvOutbreakSound.GetString(snd, sizeof(snd));
+    if (snd[0] != '\0')
+    {
+        PrecacheScriptSound(snd);
+        EmitGameSoundToAll(snd);
+    }
 }
 
 void InfectNonSurvivorsAtOutbreak()
@@ -777,7 +804,6 @@ void InfectPlayer(int victim, int attacker = 0, bool alpha = false, int humanSna
     g_bIsAlpha[victim] = alpha;
     g_bOutOfLives[victim] = false;
     g_iLivesUsed[victim] = 0;
-    g_iInfectHits[victim] = 0;
 
     int baseHP = alpha ? g_cvAlphaHP.IntValue : g_cvZombieHP.IntValue;
     if (alpha && humanSnapshot > 4)
@@ -853,7 +879,7 @@ void InfectPlayer(int victim, int attacker = 0, bool alpha = false, int humanSna
 
     if (!alpha && attacker >= 1 && attacker <= MaxClients && attacker != victim && IsClientInGame(attacker))
     {
-        SendInfectionKillFeed(victim, attacker);
+        SendInfectionKillFeed(victim, attacker, g_iInfectCustomKill);
     }
 
     FireInfectedForward(victim, attacker, alpha);
@@ -866,7 +892,8 @@ void InfectPlayer(int victim, int attacker = 0, bool alpha = false, int humanSna
 
 // Infections show in the kill feed (as "Zombie killed Survivor" with the Zombie's melee icon) instead of
 // a chat line, which flooded chat. The event goes to clients only: plugins never see it as a death.
-void SendInfectionKillFeed(int victim, int attacker)
+// customkill (backstab, taunt kills) is passed on so the client shows TF2's own icon for it.
+void SendInfectionKillFeed(int victim, int attacker, int customkill)
 {
     Event feed = CreateEvent("player_death", true);
     if (feed == null)
@@ -892,6 +919,7 @@ void SendInfectionKillFeed(int victim, int attacker)
     feed.SetInt("inflictor_entindex", attacker);
     feed.SetString("weapon", icon);
     feed.SetString("weapon_logclassname", icon);
+    feed.SetInt("customkill", customkill);
 
     for (int i = 1; i <= MaxClients; i++)
     {
@@ -920,6 +948,11 @@ void OpenClassChangeWindow(int client)
 
 public Action Command_JoinClass(int client, const char[] command, int argc)
 {
+    if (TrySetupClassChange(client, argc))
+    {
+        return Plugin_Handled;
+    }
+
     if (!IsModEnabled() || !g_bRoundActive || client <= 0 || !IsClientInGame(client) || argc < 1
         || !IsPlayerAlive(client) || !g_bIsZombie[client] || TF2_GetClientTeam(client) != TFTeam_Red
         || GetGameTime() > g_flClassChangeUntil[client])
@@ -956,6 +989,30 @@ public Action Command_JoinClass(int client, const char[] command, int argc)
     pack.WriteFloat(frac);
     RequestFrame(Frame_FinishZombieClassChange, pack);
     return Plugin_Handled;
+}
+
+// Survivors during the setup countdown: stock TF2 would queue the class for a respawn that never comes
+// before the outbreak. Respawn them as the new class right away (full health, back at spawn).
+bool TrySetupClassChange(int client, int argc)
+{
+    if (!IsModEnabled() || !g_cvClassChangeSetup.BoolValue || !g_bRoundActive || g_bFirstInfectionDone
+        || g_hSetupTimer == null || client <= 0 || !IsClientInGame(client) || argc < 1
+        || !IsPlayerAlive(client) || g_bIsZombie[client] || TF2_GetClientTeam(client) != TFTeam_Blue)
+    {
+        return false;
+    }
+
+    char arg[BUF_SMALL];
+    GetCmdArg(1, arg, sizeof(arg));
+    TFClassType wanted = TF2_GetClass(arg);
+    if (wanted == TFClass_Unknown || wanted == TF2_GetPlayerClass(client))
+    {
+        return false;
+    }
+
+    TF2_SetPlayerClass(client, wanted, true, true);
+    TF2_RespawnPlayer(client);
+    return true;
 }
 
 public void Frame_FinishZombieClassChange(DataPack pack)
@@ -1220,6 +1277,15 @@ void ReplaceMaxHealthDrainMelee(int client)
         return;
     }
 
+    if (g_cvZombieDrainMelee.BoolValue)
+    {
+        // Keep the weapon (and its speed boost) but zero its max-health drain. tf2attributes doesn't run
+        // on 64-bit servers, so the attribute is set through VScript.
+        SetVariantString("self.AddAttribute(\"mod_maxhealth_drain_rate\", 0.0, -1)");
+        AcceptEntityInput(melee, "RunScriptCode");
+        return;
+    }
+
     TF2_RemoveWeaponSlot(client, TFWeaponSlot_Melee);
 
     int fists = CreateEntityByName("tf_weapon_fists");
@@ -1340,7 +1406,9 @@ public Action OnClientTakeDamage(int victim, int &attacker, int &inflictor, floa
         && TF2_GetClientTeam(victim) == TFTeam_Blue)
     {
         damage = 0.0;
+        g_iInfectCustomKill = damagecustom;
         InfectPlayer(victim, attacker, false);
+        g_iInfectCustomKill = 0;
         return Plugin_Handled;
     }
 
@@ -1365,79 +1433,37 @@ public Action OnClientTakeDamage(int victim, int &attacker, int &inflictor, floa
         return Plugin_Continue;
     }
 
-    bool demoknightCharge = TF2_GetPlayerClass(attacker) == TFClass_DemoMan
-        && TF2_IsPlayerInCondition(attacker, TFCond_Charging);
-    Action result = Plugin_Continue;
+    // Otakutf style: a Zombie melee hit takes a share of the Survivor's max overhealed HP, and a hit
+    // that would take them to 0 HP turns them. Most hits are a full share, so they turn at once;
+    // Survivor Demomen and Spies have a defense (a smaller share), and Zombie Spies hit softer unless
+    // they backstab. The share counts the max overhealed HP, so overheal alone can't add a hit.
+    float share = GetZombieHitShare(attacker, victim, damagecustom);
+    float hit = float(GetMaxOverhealHP(victim)) * share;
+    int health = GetClientHealth(victim);
 
-    if (demoknightCharge)
-    {
-        if (damage > 95.0)
-        {
-            damage = 95.0;
-            result = Plugin_Changed;
-        }
-    }
-    else
-    {
-        if ((damagetype & DMG_CRIT) != 0)
-        {
-            damagetype &= ~DMG_CRIT;
-            result = Plugin_Changed;
-        }
-
-        float maxDamage = GetZombieMeleeDamageCap(TF2_GetPlayerClass(attacker));
-        if (damage > maxDamage)
-        {
-            damage = maxDamage;
-            result = Plugin_Changed;
-        }
-    }
-
-    if (TF2_GetPlayerClass(victim) == TFClass_Spy
+    // A Survivor Spy with the Dead Ringer out feigns instead of turning (a backstab still turns them)
+    if (damagecustom != TF_CUSTOM_BACKSTAB && TF2_GetPlayerClass(victim) == TFClass_Spy
         && HasEntProp(victim, Prop_Send, "m_bFeignDeathReady")
         && GetEntProp(victim, Prop_Send, "m_bFeignDeathReady") == 1)
     {
-        if (damage > 65.0)
-        {
-            damage = 65.0;
-        }
+        damage = (hit < float(health - 1)) ? hit : float(health - 1);
+        damagetype &= ~DMG_CRIT;
         return Plugin_Changed;
     }
-
-    // Otakutf style: one Zombie melee hit turns a Survivor, whatever their health (eating or being
-    // healed can't out-heal a Zombie). Zombie Demomen and Spies need a few hits instead, counted per
-    // Survivor; their hits still deal (capped) damage, and a hit that would kill infects too.
-    int hitsNeeded = GetInfectHitsNeeded(TF2_GetPlayerClass(attacker), damagecustom);
-    if (hitsNeeded > 1)
-    {
-        g_iInfectHits[victim]++;
-    }
-    if (hitsNeeded <= 1 || g_iInfectHits[victim] >= hitsNeeded
-        || RoundToCeil(damage) >= GetClientHealth(victim))
+    if (share >= 1.0 || RoundToCeil(hit) >= health)
     {
         damage = 0.0;
+        g_iInfectCustomKill = damagecustom;
         InfectPlayer(victim, attacker, false);
+        g_iInfectCustomKill = 0;
         return Plugin_Handled;
     }
 
-    PrintCenterText(victim, "Zombie hit! %d more and you turn.", hitsNeeded - g_iInfectHits[victim]);
-    return result;
-}
-
-int GetInfectHitsNeeded(TFClassType zombieClass, int damagecustom)
-{
-    switch (zombieClass)
-    {
-        case TFClass_DemoMan:
-        {
-            return g_cvInfectHitsDemo.IntValue;
-        }
-        case TFClass_Spy:
-        {
-            return (damagecustom == TF_CUSTOM_BACKSTAB) ? 1 : g_cvInfectHitsSpy.IntValue;
-        }
-    }
-    return 1;
+    damage = hit;
+    damagetype &= ~DMG_CRIT;
+    int hitsLeft = RoundToCeil(float(health - RoundToCeil(hit)) / hit);
+    PrintCenterText(victim, "Zombie hit! %d more like that and you turn.", (hitsLeft < 1) ? 1 : hitsLeft);
+    return Plugin_Changed;
 }
 
 // Taunt kills that should kill outright. The Soldier Kamikaze (TF_CUSTOM_TAUNT_GRENADE) is left out on
@@ -1464,36 +1490,43 @@ bool IsInstakillTaunt(int damagecustom)
     return false;
 }
 
-float GetZombieMeleeDamageCap(TFClassType zombieClass)
+float GetZombieHitShare(int attacker, int victim, int damagecustom)
 {
-    switch (zombieClass)
+    if (damagecustom == TF_CUSTOM_BACKSTAB)
     {
-        case TFClass_Scout:
+        return 1.0;
+    }
+
+    bool zombieSpy = TF2_GetPlayerClass(attacker) == TFClass_Spy;
+    switch (TF2_GetPlayerClass(victim))
+    {
+        case TFClass_DemoMan:
         {
-            return 50.0;
+            return zombieSpy ? g_cvInfectShareZSpyDefense.FloatValue : g_cvInfectShareDemo.FloatValue;
         }
-        case TFClass_Heavy:
+        case TFClass_Spy:
         {
-            return 85.0;
-        }
-        case TFClass_Soldier, TFClass_DemoMan:
-        {
-            return 80.0;
-        }
-        case TFClass_Pyro:
-        {
-            return 75.0;
-        }
-        case TFClass_Medic, TFClass_Sniper:
-        {
-            return 70.0;
-        }
-        case TFClass_Spy, TFClass_Engineer:
-        {
-            return 65.0;
+            return zombieSpy ? g_cvInfectShareZSpyDefense.FloatValue : g_cvInfectShareSpy.FloatValue;
         }
     }
-    return 75.0;
+    return zombieSpy ? g_cvInfectShareZSpy.FloatValue : 1.0;
+}
+
+// TF2's overheal cap: 1.5x max health, rounded down to a multiple of 5 (Scout 185, Soldier 300, Heavy 450).
+int GetMaxOverhealHP(int client)
+{
+    int maxHealth = 0;
+    int res = GetPlayerResourceEntity();
+    if (res != -1 && HasEntProp(res, Prop_Send, "m_iMaxHealth"))
+    {
+        maxHealth = GetEntProp(res, Prop_Send, "m_iMaxHealth", _, client);
+    }
+    if (maxHealth <= 0)
+    {
+        maxHealth = GetEntProp(client, Prop_Data, "m_iMaxHealth");
+    }
+    int overheal = (RoundToFloor(float(maxHealth) * 1.5) / 5) * 5;
+    return (overheal > 0) ? overheal : 1;
 }
 
 public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
@@ -1590,7 +1623,6 @@ void ResetHumanVitals(int client)
     g_bIsZombie[client] = false;
     g_bIsAlpha[client] = false;
     g_iZombieMaxHP[client] = 0;
-    g_iInfectHits[client] = 0;
 
     TF2_RegeneratePlayer(client);
     SetEntityHealth(client, GetClassBaseMaxHealth(TF2_GetPlayerClass(client)));
