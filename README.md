@@ -215,6 +215,8 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_sniper_climb_speed` | `480.0` | Upward speed of one wall-climb boost. |
 | `sm_rlze_soldier_air_control` | `0.5` | Survivor Soldier air control while rocket jumping (`1.0` = stock). |
 | `sm_rlze_demo_air_control` | `1.0` | Survivor Demoman air control while sticky jumping (`1.0` = stock). |
+| `sm_rlze_demo_trimp_air_stop` | `0` | Stop Survivor Demoman horizontal speed midair after a shield trimp (`1` = on; off until playtested). |
+| `sm_rlze_tide_turner_turn_rate` | `0` | Tide Turner maximum yaw turn rate while charging, in degrees per second (`0` = off; try `120`). |
 | `sm_rlze_scout_speed_scale` | `0.85` | Speed multiplier for Human Scouts (`1.0` = stock). |
 | `sm_rlze_fon_boost_scale` | `1.0` | Scales the upward self-push from Force-of-Nature shots while airborne (`1.0` = stock). |
 | `sm_rlze_bow_explosion` | `1` | Human Huntsman / Fortified Compound arrows explode on impact. |

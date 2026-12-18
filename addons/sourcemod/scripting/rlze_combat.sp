@@ -44,6 +44,8 @@ ConVar g_cvScoutSpeedScale;
 ConVar g_cvFonBoostScale;
 ConVar g_cvSoldierAirControl;
 ConVar g_cvDemoAirControl;
+ConVar g_cvDemoTrimpAirStop;
+ConVar g_cvTideTurnerTurnRate;
 ConVar g_cvBowExplosion;
 ConVar g_cvBowExplosionDmg;
 ConVar g_cvBowExplosionRadius;
@@ -56,7 +58,11 @@ ConVar g_cvRemoveDeathDrops;
 
 #define ITEM_FORCE_OF_NATURE       45
 #define ITEM_FESTIVE_FORCE_NATURE  1078
+#define ITEM_TIDE_TURNER           1099
 #define BOW_EXPLOSION_SND          "weapons/explode1.wav"
+// A shield charge is at least 750 HU/s; require a clear upward launch to distinguish a trimp from a jump.
+#define DEMO_TRIMP_ARM_SPEED       700.0
+#define DEMO_TRIMP_MIN_UP_SPEED    350.0
 
 float g_vLastSafePos[MAXPLAYERS + 1][VEC3_LEN];
 bool  g_bHasSafePos[MAXPLAYERS + 1];
@@ -74,6 +80,11 @@ float g_flFonPrevVel[MAXPLAYERS + 1][VEC3_LEN];
 bool  g_bFonPending[MAXPLAYERS + 1];
 float g_flScoutSpeedAttr[MAXPLAYERS + 1];   // "move speed bonus" value we put on the player (1.0 = none)
 float g_flAirControlAttr[MAXPLAYERS + 1];   // "mod_air_control_blast_jump" value we put on the player (1.0 = none)
+bool  g_bDemoTrimpArmed[MAXPLAYERS + 1];
+bool  g_bDemoTrimpStopped[MAXPLAYERS + 1];
+float g_flTideTurnerLastYaw[MAXPLAYERS + 1];
+bool  g_bTideTurnerYawReady[MAXPLAYERS + 1];
+int   g_iDemoShieldDef[MAXPLAYERS + 1] = {-1, ...};   // shield item index, refreshed per loadout (-1 = none)
 
 float g_flPreDamageVel[MAXPLAYERS + 1][VEC3_LEN];
 bool  g_bBlastJumpPending[MAXPLAYERS + 1];
@@ -138,6 +149,8 @@ public void OnPluginStart()
     g_cvScoutSpeedScale    = CreateConVar("sm_rlze_scout_speed_scale", "0.85", "Speed multiplier for Human Scouts (1.0 = stock TF2 Scout speed).", _, true, 0.5, true, 1.5);
     g_cvSoldierAirControl  = CreateConVar("sm_rlze_soldier_air_control", "0.5", "Air control of Survivor Soldiers while rocket jumping (1.0 = stock, 0.5 = half), against pogo / air-strafe tricks.", _, true, 0.1, true, 1.0);
     g_cvDemoAirControl     = CreateConVar("sm_rlze_demo_air_control", "1.0", "Air control of Survivor Demomen while sticky jumping (1.0 = stock).", _, true, 0.1, true, 1.0);
+    g_cvDemoTrimpAirStop   = CreateConVar("sm_rlze_demo_trimp_air_stop", "0", "Stop Survivor Demoman horizontal momentum midair after a shield trimp (0 = off, 1 = on).", _, true, 0.0, true, 1.0);
+    g_cvTideTurnerTurnRate = CreateConVar("sm_rlze_tide_turner_turn_rate", "0", "Maximum Survivor Tide Turner turning speed while charging, in degrees per second (0 = off, e.g. 120).", _, true, 0.0, true, 720.0);
     g_cvFonBoostScale      = CreateConVar("sm_rlze_fon_boost_scale", "1.0", "Scales the upward self-push from Force-of-Nature shots while airborne (1.0 = stock).", _, true, 0.0, true, 1.0);
     g_cvBowExplosion       = CreateConVar("sm_rlze_bow_explosion", "1", "Human Huntsman / Fortified Compound arrows explode on impact.", _, true, 0.0, true, 1.0);
     g_cvBowExplosionDmg    = CreateConVar("sm_rlze_bow_explosion_damage", "90.0", "Explosion damage dealt to Zombies in radius by bow arrows.", _, true, 0.0, true, 500.0);
@@ -158,6 +171,7 @@ public void OnPluginStart()
 
     HookEvent("player_spawn", Event_PlayerSpawn);
     HookEvent("player_death", Event_PlayerDeath);
+    HookEvent("post_inventory_application", Event_PostInventoryShield);
     HookEvent("teamplay_round_start", Event_RoundStartLadders, EventHookMode_PostNoCopy);
 
     CreateTimer(1.0, Timer_ScanLadderBrushes);
@@ -286,6 +300,10 @@ public void OnClientPutInServer(int client)
     g_bBlastJumpPending[client] = false;
     g_flScoutSpeedAttr[client] = 1.0;
     g_flAirControlAttr[client] = 1.0;
+    g_bDemoTrimpArmed[client] = false;
+    g_bDemoTrimpStopped[client] = false;
+    g_bTideTurnerYawReady[client] = false;
+    g_iDemoShieldDef[client] = -1;
     g_bHasSafePos[client]      = false;
     g_flNextStuckUse[client]   = 0.0;
 
@@ -888,6 +906,9 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
         g_bHasSafePos[client] = false;
         g_flScoutSpeedAttr[client] = 0.0;   // force a re-check (apply or remove) on the next think
         g_flAirControlAttr[client] = 0.0;
+        g_bDemoTrimpArmed[client] = false;
+        g_bDemoTrimpStopped[client] = false;
+        g_bTideTurnerYawReady[client] = false;
     }
 
     if (!IsRedlineEnabled())
@@ -984,14 +1005,146 @@ public Action Timer_RefillHumanAmmo(Handle timer)
     return Plugin_Continue;
 }
 
-public Action OnPlayerRunCmd(int client, int &buttons)
+void RefreshDemoShield(int client)
 {
+    g_iDemoShieldDef[client] = -1;
+    int shield = -1;
+    while ((shield = FindEntityByClassname(shield, "tf_wearable_demoshield")) != -1)
+    {
+        if (HasEntProp(shield, Prop_Send, "m_hOwnerEntity")
+            && GetEntPropEnt(shield, Prop_Send, "m_hOwnerEntity") == client
+            && HasEntProp(shield, Prop_Send, "m_iItemDefinitionIndex"))
+        {
+            g_iDemoShieldDef[client] = GetEntProp(shield, Prop_Send, "m_iItemDefinitionIndex");
+            return;
+        }
+    }
+}
+
+public void Event_PostInventoryShield(Event event, const char[] name, bool dontBroadcast)
+{
+    int userid = event.GetInt("userid");
+    RequestFrame(Frame_RefreshDemoShield, userid);
+}
+
+public void Frame_RefreshDemoShield(int userid)
+{
+    int client = GetClientOfUserId(userid);
+    if (client > 0 && IsClientInGame(client))
+    {
+        RefreshDemoShield(client);
+    }
+}
+
+bool HasDemoShield(int client, int wantedDefIndex = -1)
+{
+    int def = g_iDemoShieldDef[client];
+    return def != -1 && (wantedDefIndex == -1 || def == wantedDefIndex);
+}
+
+float NormalizeYaw(float yaw)
+{
+    while (yaw > 180.0)
+    {
+        yaw -= 360.0;
+    }
+    while (yaw < -180.0)
+    {
+        yaw += 360.0;
+    }
+    return yaw;
+}
+
+bool LimitTideTurnerYaw(int client, float angles[VEC3_LEN])
+{
+    float yaw = NormalizeYaw(angles[AXIS_Y]);
+    if (!g_bTideTurnerYawReady[client])
+    {
+        g_flTideTurnerLastYaw[client] = yaw;
+        g_bTideTurnerYawReady[client] = true;
+        return false;
+    }
+
+    bool canTurn = IsPlayerAlive(client) && IsRedlineEnabled() && IsSurvivorSafe(client)
+        && g_cvTideTurnerTurnRate.FloatValue > 0.0
+        && TF2_GetPlayerClass(client) == TFClass_DemoMan
+        && TF2_IsPlayerInCondition(client, TFCond_Charging)
+        && HasDemoShield(client, ITEM_TIDE_TURNER);
+
+    bool changed = false;
+    if (canTurn)
+    {
+        float delta = NormalizeYaw(yaw - g_flTideTurnerLastYaw[client]);
+        float maxDelta = g_cvTideTurnerTurnRate.FloatValue * GetTickInterval();
+        if (FloatAbs(delta) > maxDelta)
+        {
+            float sign = (delta > 0.0) ? 1.0 : -1.0;
+            yaw = NormalizeYaw(g_flTideTurnerLastYaw[client] + sign * maxDelta);
+            angles[AXIS_Y] = yaw;
+            changed = true;
+        }
+    }
+
+    g_flTideTurnerLastYaw[client] = yaw;
+    return changed;
+}
+
+bool ApplyDemoTrimpAirStop(int client)
+{
+    bool onGround = (GetEntityFlags(client) & FL_ONGROUND) != 0;
+    if (onGround)
+    {
+        g_bDemoTrimpArmed[client] = false;
+        g_bDemoTrimpStopped[client] = false;
+    }
+
+    if (!g_cvDemoTrimpAirStop.BoolValue || !IsRedlineEnabled() || !IsSurvivorSafe(client)
+        || TF2_GetPlayerClass(client) != TFClass_DemoMan || !HasDemoShield(client))
+    {
+        g_bDemoTrimpArmed[client] = false;
+        g_bDemoTrimpStopped[client] = false;
+        return false;
+    }
+
+    float velocity[VEC3_LEN];
+    GetEntPropVector(client, Prop_Data, "m_vecVelocity", velocity);
+    float horizontalSpeed = SquareRoot(velocity[AXIS_X] * velocity[AXIS_X] + velocity[AXIS_Y] * velocity[AXIS_Y]);
+    bool charging = TF2_IsPlayerInCondition(client, TFCond_Charging);
+
+    if (onGround && charging && horizontalSpeed >= DEMO_TRIMP_ARM_SPEED)
+    {
+        g_bDemoTrimpArmed[client] = true;
+    }
+
+    // Preserve the trimp's vertical launch, but remove the horizontal carry that lets it skip map sections.
+    if (!onGround && !g_bDemoTrimpStopped[client]
+        && (g_bDemoTrimpArmed[client] || (charging && horizontalSpeed >= DEMO_TRIMP_ARM_SPEED))
+        && velocity[AXIS_Z] >= DEMO_TRIMP_MIN_UP_SPEED
+        && horizontalSpeed >= DEMO_TRIMP_ARM_SPEED)
+    {
+        velocity[AXIS_X] = 0.0;
+        velocity[AXIS_Y] = 0.0;
+        TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, velocity);
+        g_bDemoTrimpStopped[client] = true;
+        g_bDemoTrimpArmed[client] = false;
+        return true;
+    }
+    return false;
+}
+
+public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float velocity[VEC3_LEN], float angles[VEC3_LEN])
+{
+    #pragma unused impulse, velocity
     if (client <= 0 || client > MaxClients || !IsClientInGame(client))
     {
         return Plugin_Continue;
     }
 
     Action runResult = HandleAirblastCooldown(client, buttons);
+    if (LimitTideTurnerYaw(client, angles))
+    {
+        runResult = Plugin_Changed;
+    }
 
     if (!IsPlayerAlive(client))
     {
@@ -1001,6 +1154,11 @@ public Action OnPlayerRunCmd(int client, int &buttons)
         }
         g_iPrevButtons[client] = buttons;
         return runResult;
+    }
+
+    if (ApplyDemoTrimpAirStop(client))
+    {
+        runResult = Plugin_Changed;
     }
 
     if (IsRedlineEnabled() && g_cvFonBoostScale.FloatValue < 1.0
