@@ -1888,7 +1888,7 @@ public Action Timer_TickHudCountdowns(Handle timer)
 
     if (anyActive)
     {
-        SetHudTextParams(-1.0, 0.12, 1.15, 255, 225, 75, 255, 0, 0.0, 0.0, 0.0);
+        SetHudTextParams(-1.0, 0.12, 1.5, 255, 225, 75, 255, 0, 0.0, 0.0, 0.0);
         for (int client = 1; client <= MaxClients; client++)
         {
             if (IsClientInGame(client) && !IsFakeClient(client))

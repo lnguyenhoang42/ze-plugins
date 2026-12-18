@@ -138,7 +138,7 @@ public void OnPluginStart()
     g_cvScoutSpeedScale    = CreateConVar("sm_rlze_scout_speed_scale", "0.85", "Speed multiplier for Human Scouts (1.0 = stock TF2 Scout speed).", _, true, 0.5, true, 1.5);
     g_cvSoldierAirControl  = CreateConVar("sm_rlze_soldier_air_control", "0.5", "Air control of Survivor Soldiers while rocket jumping (1.0 = stock, 0.5 = half), against pogo / air-strafe tricks.", _, true, 0.1, true, 1.0);
     g_cvDemoAirControl     = CreateConVar("sm_rlze_demo_air_control", "1.0", "Air control of Survivor Demomen while sticky jumping (1.0 = stock).", _, true, 0.1, true, 1.0);
-    g_cvFonBoostScale      = CreateConVar("sm_rlze_fon_boost_scale", "0.55", "Scales the upward self-push from Force-of-Nature shots while airborne (1.0 = stock).", _, true, 0.0, true, 1.0);
+    g_cvFonBoostScale      = CreateConVar("sm_rlze_fon_boost_scale", "1.0", "Scales the upward self-push from Force-of-Nature shots while airborne (1.0 = stock).", _, true, 0.0, true, 1.0);
     g_cvBowExplosion       = CreateConVar("sm_rlze_bow_explosion", "1", "Human Huntsman / Fortified Compound arrows explode on impact.", _, true, 0.0, true, 1.0);
     g_cvBowExplosionDmg    = CreateConVar("sm_rlze_bow_explosion_damage", "90.0", "Explosion damage dealt to Zombies in radius by bow arrows.", _, true, 0.0, true, 500.0);
     g_cvBowExplosionRadius = CreateConVar("sm_rlze_bow_explosion_radius", "170.0", "Explosion radius of bow arrows in Hammer units.", _, true, 40.0, true, 500.0);
@@ -1190,6 +1190,14 @@ bool HandleLadderMovement(int client, int buttons)
         return false;
     }
 
+    // Only grab a player who moves into the ladder (or drops onto it). Walking or hopping past one used
+    // to snap the player's velocity (straight up, or the jump-off throw), which felt like a small push.
+    bool wasOnLadder = g_bOnLadder[client];
+    if (!wasOnLadder && !ShouldAttachToLadder(client, buttons, ladderNormal))
+    {
+        return false;
+    }
+
     g_bOnLadder[client] = true;
     SetEntityGravity(client, 0.001);
 
@@ -1206,7 +1214,7 @@ bool HandleLadderMovement(int client, int buttons)
     float velocity[VEC3_LEN];
     GetEntPropVector(client, Prop_Data, "m_vecVelocity", velocity);
 
-    if ((buttons & IN_JUMP) != 0)
+    if ((buttons & IN_JUMP) != 0 && wasOnLadder)
     {
         ladderNormal[AXIS_Z] = 0.0;
         float normalLength = SquareRoot(
@@ -1300,6 +1308,78 @@ bool HandleLadderMovement(int client, int buttons)
 
     TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, velocity);
     return true;
+}
+
+// First contact with a ladder: attach when the player's movement keys point into it, or when they are
+// in the air with no keys held (dropping onto a ladder catches them, as in CS:S). Holding jump on first
+// contact never attaches, so bunny hops past a ladder keep their speed.
+bool ShouldAttachToLadder(int client, int buttons, const float ladderNormal[VEC3_LEN])
+{
+    if ((buttons & IN_JUMP) != 0)
+    {
+        return false;
+    }
+
+    float eyeAngles[VEC3_LEN];
+    float flatAngles[VEC3_LEN];
+    float fwd[VEC3_LEN];
+    float right[VEC3_LEN];
+    GetClientEyeAngles(client, eyeAngles);
+    flatAngles[AXIS_Y] = eyeAngles[AXIS_Y];
+    GetAngleVectors(flatAngles, fwd, right, NULL_VECTOR);
+
+    float fwdAmt   = (((buttons & IN_FORWARD) != 0) ? 1.0 : 0.0) - (((buttons & IN_BACK) != 0) ? 1.0 : 0.0);
+    float rightAmt = (((buttons & IN_MOVERIGHT) != 0) ? 1.0 : 0.0) - (((buttons & IN_MOVELEFT) != 0) ? 1.0 : 0.0);
+    float wish[VEC3_LEN];
+    wish[AXIS_X] = fwd[AXIS_X] * fwdAmt + right[AXIS_X] * rightAmt;
+    wish[AXIS_Y] = fwd[AXIS_Y] * fwdAmt + right[AXIS_Y] * rightAmt;
+
+    float wishLen = SquareRoot(wish[AXIS_X] * wish[AXIS_X] + wish[AXIS_Y] * wish[AXIS_Y]);
+    if (wishLen < 0.01)
+    {
+        return (GetEntityFlags(client) & FL_ONGROUND) == 0;
+    }
+
+    wish[AXIS_X] /= wishLen;
+    wish[AXIS_Y] /= wishLen;
+
+    float n[VEC3_LEN];
+    n = ladderNormal;
+    float nLen = SquareRoot(n[AXIS_X] * n[AXIS_X] + n[AXIS_Y] * n[AXIS_Y]);
+    if (nLen < 0.01)
+    {
+        // The hull started inside the ladder (no face normal): find the face along the move direction
+        float origin[VEC3_LEN];
+        GetClientAbsOrigin(client, origin);
+        float heights[2] = { 12.0, 36.0 };
+        bool found = false;
+        for (int h = 0; h < sizeof(heights) && !found; h++)
+        {
+            float start[VEC3_LEN];
+            float end[VEC3_LEN];
+            for (int axis = AXIS_X; axis <= AXIS_Y; axis++)
+            {
+                start[axis] = origin[axis] - wish[axis] * 32.0;
+                end[axis]   = origin[axis] + wish[axis] * 48.0;
+            }
+            start[AXIS_Z] = origin[AXIS_Z] + heights[h];
+            end[AXIS_Z]   = start[AXIS_Z];
+            found = TraceLadderRay(start, end, origin, n);
+        }
+        if (!found)
+        {
+            return false;
+        }
+        nLen = SquareRoot(n[AXIS_X] * n[AXIS_X] + n[AXIS_Y] * n[AXIS_Y]);
+        if (nLen < 0.01)
+        {
+            return false;
+        }
+    }
+
+    // The normal points out of the ladder, toward the player: moving into it is against the normal
+    float into = -(wish[AXIS_X] * n[AXIS_X] + wish[AXIS_Y] * n[AXIS_Y]) / nLen;
+    return into > 0.25;
 }
 
 // The ladder face's normal, only when the face is slanted (a plain vertical ladder needs none).
@@ -1792,7 +1872,7 @@ float GetWeaponKbMultiplier(int weapon, bool isSentry)
     if (HasEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex"))
     {
         int defIdx = GetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex");
-        if (defIdx == ITEM_FORCE_A_NATURE)
+        if (defIdx == ITEM_FORCE_A_NATURE || defIdx == ITEM_FESTIVE_FORCE_NATURE)
         {
             return 1.40;
         }

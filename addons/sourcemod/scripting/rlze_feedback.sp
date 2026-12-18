@@ -583,6 +583,7 @@ void SendToDiscord(int client, int kind, const char[] text)
     if (inGame)
     {
         GetClientName(client, raw, sizeof(raw));
+        CleanText(raw); // same cleaning as the report text (zero-width / bidi characters out)
         EscapeDiscord(raw, value, sizeof(value));
         AddField(fields, "Player", value, true);
 

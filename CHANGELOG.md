@@ -4,6 +4,28 @@ Release notes for Redline ZE. The newest release is also summarised in the [READ
 
 ## Unreleased
 
+* **Playtest 5 fixes (Dec 18):**
+  * **Blocked map buttons (profiles, porter):** The porter guessed "admin buttons" from words like `nuke`, `stage` and `level`, so real buttons were put in `ignore_buttons` and could never be pressed: the finale buttons on ze_italy_town (`button_nuke`) and ze_office_nightmare (`nukebutton`), and 6 progression buttons on ze_facility (`stage1_*`). Rounds softlocked there. Removed from the 3 profiles; the porter now only guesses `admin`, `zm_mode` and `killall` (new unit test).
+  * **Item HUD (`rlze_items`):** Shows `RECHARGING...` while the map has the item's button locked, instead of `READY`. The map's own cooldown is measured on the first use and counted down (`COOLDOWN: Ns`) from then on, for the rest of the map. The HUD is redrawn every second and held 2 s, so it no longer blinks out between redraws (the old 1.3 s hold could run out before the next 0.5 s tick). The map timer HUD (`rlze_mapbridge`) is held 1.5 s for the same reason.
+  * **Force-a-Nature (`rlze_combat`):** `sm_rlze_fon_boost_scale` now defaults to `1.0` (stock TF2 air push); the class info line about it only shows when it is set lower. The Festive Force-a-Nature gets the same 1.4x knockback on Zombies as the normal one.
+  * **Map vote (`rlze_votes`):** New `sm_rlze_mapvote_start_minutes` (default `5`) sets mapchooser's `sm_mapvote_start`, so the end-of-map vote starts 5 minutes before the time limit.
+  * **Waiting for players (`rlze_core`):** During TF2's map-start "Waiting for players" and our 1-player free-roam, any team pick puts the player on BLU and a RED spawn is moved to BLU. Free-roam used to turn a player who joined then into a Zombie.
+  * **Solo free-roam death (`rlze_core`):** When no Survivor is left alive in free-roam, the round restarts after 3 seconds (map reset) instead of respawning the player in the same round.
+  * **Ladders (`rlze_combat`):** A ladder only grabs a player who moves into it (or drops onto it with no keys held). Walking or bunny-hopping past one used to snap the player's speed (a small push), and holding jump on first contact threw them off it.
+  * **Player votes (`rlze_votes`):** Option 1 is now "No vote (abstain)", then Yes, then No, so mashing the first key counts for neither side. Abstain votes are left out of the result: the Yes share is taken from the Yes + No votes only. While a vote runs, everyone sees a box at the top left with the Yes / No / Abstain count so far and the seconds left. Cooldowns are now 30 minutes: `sm_rlze_vote_cooldown` (each player between starting votes, was `90`) and the new `sm_rlze_vote_target_cooldown` (before anyone can start another vote of the same type against the same player, so a failed slay vote can't shield someone from a kick vote) both default to `1800`. New `sm_rlze_vote_global_cooldown` (default `60`) after any player vote ends.
+  * **Audit follow-ups (Dec 18, three reviews compared):**
+    * **Votes (`rlze_votes`):** The minimum Yes count is taken from the players on the server when the vote started, so players leaving mid-vote can't lower it. Admin immunity is checked again before a passed vote is applied. A player still on their vote cooldown is told so before the target menu opens.
+    * **Waiting for players (`rlze_core`):** A new player moved to BLU gets the class menu (the blocked team command used to open it).
+    * **Core reload (`rlze_core`):** A mid-round reload takes the live round timer back, so `RLZE_GetRoundTimeLeft` / `!roundtime` and the timer's end hook work again.
+    * **Item HUD (`rlze_items`):** Dropping an item forgets a half-timed map cooldown, so the next holder doesn't see a too-long countdown.
+    * **Feedback (`rlze_feedback`):** The player name in the Discord report gets the same zero-width / bidi cleaning as the report text.
+    * **Map vote timing (`rlze_votes`):** `sm_rlze_mapvote_start_minutes` now holds: mapchooser runs its own `mapchooser.cfg` on every map, which used to put `sm_mapvote_start` back before mapchooser read it. A starting vote is also refused before the menu opens while the 60-second gap after the last vote runs.
+    * **Round restarts (`rlze_core`):** The free-roam restarts (no Survivor left, enough players joined) and the last-resort restart after a stuck round end use `mp_restartround`, which keeps team scores and the round count; `mp_restartgame` is only the fallback.
+    * **Class menu (`rlze_core`):** Also opens for a player put on BLU before the first infection.
+    * **Item HUD (`rlze_items`):** A used item whose button the map removed shows "USED" instead of "READY". The map's cooldown is now timed for every held item, not only the first one a player holds.
+    * **No-build zones (`rlze_classes`):** Re-placing a carried building near a teleport exit removes it without refunding metal (none was spent).
+    * **Fists (`rlze_core`):** The Fists swapped in for a max-health-drain melee are marked like the other given weapons, so other players see them.
+
 * **Map credits (README):** New Map Credits section naming the original author of each ported map, with the unknown ones marked.
 * **Third audit follow-ups (Dec 15, three reviews compared):**
   * **Team menu (`rlze_core`):** After the outbreak, a living Survivor who opens the team menu (picking BLU again or Random) stays a Survivor. It used to turn them into a Zombie on the spot.

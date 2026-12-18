@@ -644,13 +644,16 @@ public void Event_CheckNoBuildZone(Event event, const char[] name, bool dontBroa
         case TFObject_Sentry: cost = 100;
     }
 
+    // Only a new building cost metal: re-placing a carried one (player_dropobject) is free, so no refund
+    bool refund = StrEqual(name, "player_builtobject") && cost > 0;
     RemoveEntity(building);
-    if (IsPlayerAlive(builder) && cost > 0)
+    if (IsPlayerAlive(builder) && refund)
     {
         int metal = GetEntProp(builder, Prop_Data, "m_iAmmo", 4, METAL_AMMO_OFFSET) + cost;
         SetEntProp(builder, Prop_Send, "m_iAmmo", (metal > 200) ? 200 : metal, 4, METAL_AMMO_OFFSET);
     }
-    PrintToChat(builder, "%s \x07FF4040You can't build this close to a map teleport exit. \x07EBEBEBYour metal was refunded.", RLZE_CHAT_TAG);
+    PrintToChat(builder, "%s \x07FF4040You can't build this close to a map teleport exit.%s", RLZE_CHAT_TAG,
+        refund ? " \x07EBEBEBYour metal was refunded." : "");
 }
 
 // Every place a trigger_teleport sends players to (info_teleport_destination or any named target)
@@ -1501,7 +1504,10 @@ void AddHumanClassLines(Panel panel, TFClassType cls)
         {
             AddInfoLine(panel, "- You run at %d%% of normal Scout speed.", RoundToNearest(GetCvarFloat("sm_rlze_scout_speed_scale", 0.85) * 100.0));
             AddInfoLine(panel, "- Only The Atomizer gives a mid-air jump.");
-            AddInfoLine(panel, "- Force-a-Nature self-push in the air is reduced.");
+            if (GetCvarFloat("sm_rlze_fon_boost_scale", 1.0) < 0.999)
+            {
+                AddInfoLine(panel, "- Force-a-Nature self-push in the air is reduced.");
+            }
         }
         case TFClass_Soldier:
         {

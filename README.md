@@ -216,7 +216,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_soldier_air_control` | `0.5` | Survivor Soldier air control while rocket jumping (`1.0` = stock). |
 | `sm_rlze_demo_air_control` | `1.0` | Survivor Demoman air control while sticky jumping (`1.0` = stock). |
 | `sm_rlze_scout_speed_scale` | `0.85` | Speed multiplier for Human Scouts (`1.0` = stock). |
-| `sm_rlze_fon_boost_scale` | `0.55` | Scales the upward self-push from Force-of-Nature shots while airborne (`1.0` = stock). |
+| `sm_rlze_fon_boost_scale` | `1.0` | Scales the upward self-push from Force-of-Nature shots while airborne (`1.0` = stock). |
 | `sm_rlze_bow_explosion` | `1` | Human Huntsman / Fortified Compound arrows explode on impact. |
 | `sm_rlze_bow_explosion_damage` | `90.0` | Explosion damage dealt to Zombies in radius. |
 | `sm_rlze_bow_explosion_radius` | `170.0` | Explosion radius in Hammer units. |
@@ -245,11 +245,14 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | ConVar | Default | Description |
 |---|---:|---|
 | `sm_rlze_votes` | `1` | Allow player-started `!voteslay` / `!votemute` / `!votegag` / `!votekick`. |
-| `sm_rlze_vote_ratio` | `0.60` | Share of the votes cast that must be Yes. |
+| `sm_rlze_vote_ratio` | `0.60` | Share of the Yes + No votes that must be Yes ("No vote (abstain)" is not counted). |
 | `sm_rlze_vote_min_yes` | `0.35` | Yes votes needed as a share of all human players on the server. |
 | `sm_rlze_vote_min_players` | `4` | Minimum human players before player votes can start. |
-| `sm_rlze_vote_cooldown` | `90` | Seconds between votes started by the same player. |
+| `sm_rlze_vote_cooldown` | `1800` | Seconds between votes started by the same player (30 minutes). |
 | `sm_rlze_vote_duration` | `20` | How long a vote stays open. |
+| `sm_rlze_vote_target_cooldown` | `1800` | Seconds after a vote against a player before anyone can start another vote of the same type against that player (30 minutes). |
+| `sm_rlze_vote_global_cooldown` | `60` | Seconds after a player vote ends before the next one can start. |
+| `sm_rlze_mapvote_start_minutes` | `5` | Minutes before the time limit that mapchooser's end-of-map vote starts (sets `sm_mapvote_start`; `0` = leave it alone). |
 | `sm_rlze_votekick_ban_minutes` | `10` | Minutes a vote-kicked player cannot rejoin (`0` = no block). |
 
 ### `redline_ze_feedback.cfg`

@@ -65,6 +65,12 @@ int   g_iItemOwner[MAX_ITEMS];
 float g_flItemUseNext[MAX_ITEMS];
 float g_flItemReadyAt[MAX_ITEMS];
 float g_flItemCooldown[MAX_ITEMS];
+// The map's own cooldown (it locks the item's button after use): learned from the first use per map,
+// so the HUD can count it down from then on
+float g_flItemUsedAt[MAX_ITEMS];
+float g_flItemMapCooldown[MAX_ITEMS];
+bool  g_bItemSawLock[MAX_ITEMS];
+#define ITEM_HUD_HOLD 2.0
 float g_flItemPickupAt[MAX_ITEMS];   // a dropped item can't be picked up again before this time
 int   g_iItemLastDropper[MAX_ITEMS]; // userid that dropped it: can't walk-pick it again until they step away
 #define ITEM_REPICKUP_DELAY 3.0
@@ -184,6 +190,9 @@ void LoadItemProfile()
             g_flItemUseNext[i]  = 0.0;
             g_flItemReadyAt[i]  = 0.0;
             g_flItemCooldown[i] = kv.GetFloat("cooldown", 0.0);
+            g_flItemUsedAt[i]   = 0.0;
+            g_flItemMapCooldown[i] = 0.0;
+            g_bItemSawLock[i]   = false;
             g_iItemCount++;
         }
         while (kv.GotoNextKey());
@@ -355,6 +364,8 @@ void ResolveItems()
 
         g_iItemOwner[i]   = 0;
         g_flItemReadyAt[i] = 0.0;
+        g_flItemUsedAt[i] = 0.0;
+        g_bItemSawLock[i] = false;
         g_flItemPickupAt[i] = 0.0;
         g_iItemLastDropper[i] = 0;
         g_iItemCarrier[i] = INVALID_ENT_REFERENCE;
@@ -746,6 +757,9 @@ void DropItem(int idx)
 
     g_iItemLastDropper[idx] = g_iItemOwner[idx];
     g_iItemOwner[idx] = 0;
+    // The lock is only watched while someone holds the item: if the map unlocks it on the ground,
+    // the next holder must not time the whole gap as the map's cooldown
+    g_bItemSawLock[idx] = false;
     // Short delay before anyone can grab it again: drop / re-grab spam would replay the map's pickup
     // relay (effects, announcements, sometimes the map's own item resets) every time.
     g_flItemPickupAt[idx] = GetGameTime() + ITEM_REPICKUP_DELAY;
@@ -825,6 +839,8 @@ void UseItem(int client)
     else if (pressed > 0)
     {
         PrintToChat(client, "%s Used %s.", RLZE_CHAT_TAG, g_sItemDisplay[idx]);
+        g_flItemUsedAt[idx] = GetGameTime();
+        g_bItemSawLock[idx] = false;
         if (g_flItemCooldown[idx] > 0.0)
         {
             g_flItemReadyAt[idx] = GetGameTime() + g_flItemCooldown[idx];
@@ -995,34 +1011,120 @@ public Action Timer_Maintain(Handle timer)
         }
 
         GetClientAbsOrigin(owner, g_vItemLastPos[i]);
+        int lockState = LearnItemCooldown(i, now);
 
-        // Own HUD channel (left side) so it never fights the bottom-of-screen boss / breakable HP hints
+        // Own HUD channel (left side) so it never fights the bottom-of-screen boss / breakable HP hints.
+        // Redrawn every ~1 s and held 2 s: the old 1.3 s hold could run out between two 0.5 s ticks.
         if (now >= g_flNextHint[owner])
         {
-            g_flNextHint[owner] = now + 1.0;
-            char keyName[BUF_SMALL];
-            GetUseKeyName(keyName, sizeof(keyName));
-            SetHudTextParams(0.015, 0.42, 1.3, 255, 220, 60, 255, 0, 0.0, 0.0, 0.0);
-            if (g_bItemAbility[i])
-            {
-                float remain = g_flItemReadyAt[i] - now;
-                if (remain > 0.0)
-                {
-                    SetHudTextParams(0.015, 0.42, 1.3, 255, 90, 90, 255, 0, 0.0, 0.0, 0.0);
-                    ShowSyncHudText(owner, g_hItemHud, "ITEM: %s\nCOOLDOWN: %ds   !drop to drop", g_sItemDisplay[i], RoundToCeil(remain));
-                }
-                else
-                {
-                    ShowSyncHudText(owner, g_hItemHud, "ITEM: %s\n[%s] READY   !drop to drop", g_sItemDisplay[i], keyName);
-                }
-            }
-            else
-            {
-                ShowSyncHudText(owner, g_hItemHud, "ITEM: %s\n!drop to drop", g_sItemDisplay[i]);
-            }
+            g_flNextHint[owner] = now + 0.9;
+            ShowItemHud(owner, i, now, lockState);
         }
     }
     return Plugin_Continue;
+}
+
+// 1 = every button of the item is locked by the map (its own cooldown / stage gate), 0 = usable,
+// -1 = none of its buttons exist right now
+int GetItemLockState(int idx)
+{
+    char names[BUF_TEXT];
+    strcopy(names, sizeof(names), g_sItemButtons[idx]);
+    char parts[8][BUF_MED];
+    int count = ExplodeString(names, ",", parts, sizeof(parts), sizeof(parts[]));
+    int found = 0;
+    for (int i = 0; i < count; i++)
+    {
+        TrimString(parts[i]);
+        if (parts[i][0] == '\0')
+        {
+            continue;
+        }
+        int button = FindItemButton(idx, parts[i]);
+        if (button == -1)
+        {
+            continue;
+        }
+        found++;
+        if (!HasEntProp(button, Prop_Data, "m_bLocked") || GetEntProp(button, Prop_Data, "m_bLocked") == 0)
+        {
+            return 0;
+        }
+    }
+    return (found > 0) ? 1 : -1;
+}
+
+// Learns the map's own cooldown for an item: the time from use until the map unlocks its button.
+// Runs every tick for every held item (not only on HUD redraws, which skip a second held item).
+// Returns GetItemLockState().
+int LearnItemCooldown(int i, float now)
+{
+    if (!g_bItemAbility[i])
+    {
+        return 0;
+    }
+    int state = GetItemLockState(i);
+    bool locked = (state == 1);
+    if (locked && g_flItemUsedAt[i] > 0.0)
+    {
+        g_bItemSawLock[i] = true;
+    }
+    else if (!locked && g_bItemSawLock[i])
+    {
+        // The map just unlocked it (or removed it): that's how long its cooldown is (kept for the map)
+        if (state == 0)
+        {
+            g_flItemMapCooldown[i] = now - g_flItemUsedAt[i];
+        }
+        g_bItemSawLock[i] = false;
+    }
+    return state;
+}
+
+void ShowItemHud(int owner, int i, float now, int lockState)
+{
+    if (!g_bItemAbility[i])
+    {
+        SetHudTextParams(0.015, 0.42, ITEM_HUD_HOLD, 255, 220, 60, 255, 0, 0.0, 0.0, 0.0);
+        ShowSyncHudText(owner, g_hItemHud, "ITEM: %s\n!drop to drop", g_sItemDisplay[i]);
+        return;
+    }
+
+    bool locked = (lockState == 1);
+    float remain = g_flItemReadyAt[i] - now;
+    if (locked && g_flItemMapCooldown[i] > 0.0 && g_flItemUsedAt[i] > 0.0)
+    {
+        float mapRemain = g_flItemUsedAt[i] + g_flItemMapCooldown[i] - now;
+        if (mapRemain > remain)
+        {
+            remain = mapRemain;
+        }
+    }
+
+    if (remain > 0.0)
+    {
+        SetHudTextParams(0.015, 0.42, ITEM_HUD_HOLD, 255, 90, 90, 255, 0, 0.0, 0.0, 0.0);
+        ShowSyncHudText(owner, g_hItemHud, "ITEM: %s\nCOOLDOWN: %ds   !drop to drop", g_sItemDisplay[i], RoundToCeil(remain));
+    }
+    else if (locked)
+    {
+        // Locked with no known time yet (first use on this map, or a stage gate)
+        SetHudTextParams(0.015, 0.42, ITEM_HUD_HOLD, 255, 90, 90, 255, 0, 0.0, 0.0, 0.0);
+        ShowSyncHudText(owner, g_hItemHud, "ITEM: %s\nRECHARGING...   !drop to drop", g_sItemDisplay[i]);
+    }
+    else if (lockState == -1 && g_flItemUsedAt[i] > 0.0)
+    {
+        // Used, and the map removed its button: a one-shot item (or its stage ended)
+        SetHudTextParams(0.015, 0.42, ITEM_HUD_HOLD, 160, 160, 160, 255, 0, 0.0, 0.0, 0.0);
+        ShowSyncHudText(owner, g_hItemHud, "ITEM: %s\nUSED   !drop to drop", g_sItemDisplay[i]);
+    }
+    else
+    {
+        char keyName[BUF_SMALL];
+        GetUseKeyName(keyName, sizeof(keyName));
+        SetHudTextParams(0.015, 0.42, ITEM_HUD_HOLD, 255, 220, 60, 255, 0, 0.0, 0.0, 0.0);
+        ShowSyncHudText(owner, g_hItemHud, "ITEM: %s\n[%s] READY   !drop to drop", g_sItemDisplay[i], keyName);
+    }
 }
 
 // TF2's built-in "Drop Item" key (default L) sends the console command "dropitem"; use it to drop a held map item

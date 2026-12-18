@@ -269,6 +269,19 @@ void RebuildRoundStateAfterReload()
     }
 
     g_bRoundActive = true;
+
+    // Take the live round timer back, so the round-time natives and its OnFinished hook work again
+    int timerEnt = FindEntityByClassname(-1, "team_round_timer");
+    if (timerEnt != -1)
+    {
+        g_iRoundTimerRef = EntIndexToEntRef(timerEnt);
+        if (g_iHookedTimerRef != g_iRoundTimerRef)
+        {
+            HookSingleEntityOutput(timerEnt, "OnFinished", OnRoundTimerFinished, false);
+            g_iHookedTimerRef = g_iRoundTimerRef;
+        }
+    }
+
     int zombies = 0;
     for (int i = 1; i <= MaxClients; i++)
     {
@@ -1219,6 +1232,10 @@ void ReplaceMaxHealthDrainMelee(int client)
     SetEntProp(fists, Prop_Send, "m_bInitialized", 1);
     SetEntProp(fists, Prop_Send, "m_iEntityQuality", 0);
     SetEntProp(fists, Prop_Send, "m_iEntityLevel", 1);
+    if (HasEntProp(fists, Prop_Send, "m_bValidatedAttachedEntity"))
+    {
+        SetEntProp(fists, Prop_Send, "m_bValidatedAttachedEntity", 1); // else other players may not see them
+    }
     DispatchSpawn(fists);
     EquipPlayerWeapon(client, fists);
 
@@ -1505,6 +1522,26 @@ public void Frame_HandlePlayerSpawn(int userid)
 
     SetEntProp(client, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_PLAYER);
 
+    // Waiting for players (TF2's map-start wait, or our free-roam): everyone plays on BLU
+    if (IsBluOnlyPhase() && !g_bIsZombie[client])
+    {
+        g_bWasHumanAtOutbreak[client] = g_bSoloRound; // free-roam: count them as a Survivor of this round
+        if (TF2_GetClientTeam(client) != TFTeam_Blue)
+        {
+            SwitchTeamAlive(client, TFTeam_Blue);
+            TF2_RespawnPlayer(client);
+            return;
+        }
+        if (!g_bRoundActive)
+        {
+            ApplyPlayerScale(client);
+            return;
+        }
+        ResetHumanVitals(client);
+        ApplyPlayerScale(client);
+        return;
+    }
+
     if (!g_bRoundActive)
     {
         ApplyPlayerScale(client);
@@ -1644,9 +1681,11 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
     bool adminSlain = g_bAdminSlain[victim];
     g_bAdminSlain[victim] = false;
 
-    // Free-roam: a dead Survivor stays a Survivor (the respawn wave brings them back on BLU)
+    // Free-roam: a dead Survivor stays a Survivor. Once no Survivor is left alive the round
+    // restarts, so the map resets like a normal round instead of carrying on where they died.
     if (g_bSoloRound && !g_bIsZombie[victim])
     {
+        RequestFrame(Frame_CheckSoloWipe);
         return;
     }
 
@@ -1882,9 +1921,66 @@ public void Frame_MoveEliminatedZombieToSpec(int userid)
     }
 }
 
+// TF2's own "Waiting for players" at map start, or our free-roam round (too few players at the outbreak)
+bool IsBluOnlyPhase()
+{
+    if (!IsModEnabled())
+    {
+        return false;
+    }
+    return GameRules_GetProp("m_bInWaitingForPlayers") == 1 || (g_bRoundActive && g_bSoloRound);
+}
+
+#define SOLO_WIPE_RESTART_DELAY 3
+
+// mp_restartround restarts only the round; mp_restartgame also resets team scores and the round count,
+// so it is only the fallback for a game build without the first (rlze_admin's !restartround does the same).
+void RestartRoundIn(int seconds)
+{
+    if (FindConVar("mp_restartround") != null)
+    {
+        ServerCommand("mp_restartround %d", seconds);
+    }
+    else
+    {
+        ServerCommand("mp_restartgame %d", seconds);
+    }
+}
+
+// A player moved to BLU by our jointeam handler skips TF2's own handler, which is what opens the
+// class menu: open it for anyone who has no class yet.
+void ShowBlueClassMenuIfNeeded(int client)
+{
+    if (TF2_GetPlayerClass(client) == TFClass_Unknown && !IsFakeClient(client))
+    {
+        ShowVGUIPanel(client, "class_blue");
+    }
+}
+
+public void Frame_CheckSoloWipe()
+{
+    if (!g_bRoundActive || !g_bSoloRound || g_bSoloRestarting)
+    {
+        return;
+    }
+
+    for (int i = 1; i <= MaxClients; i++)
+    {
+        if (IsClientInGame(i) && IsPlayerAlive(i) && !g_bIsZombie[i] && TF2_GetClientTeam(i) == TFTeam_Blue)
+        {
+            return;
+        }
+    }
+
+    g_bSoloRestarting = true;
+    PrintToChatAll("%s \x0766CCFFNo Survivor left. \x07EBEBEBThe round restarts in %d seconds.", RLZE_CHAT_TAG, SOLO_WIPE_RESTART_DELAY);
+    LogMessage("Free-roam round: no Survivor alive, restarting the round.");
+    RestartRoundIn(SOLO_WIPE_RESTART_DELAY);
+}
+
 public Action Command_JoinTeam(int client, const char[] command, int argc)
 {
-    if (!IsModEnabled() || !g_bRoundActive || client <= 0 || !IsClientInGame(client))
+    if (!IsModEnabled() || client <= 0 || !IsClientInGame(client))
     {
         return Plugin_Continue;
     }
@@ -1893,6 +1989,27 @@ public Action Command_JoinTeam(int client, const char[] command, int argc)
     if (argc >= 1)
     {
         GetCmdArg(1, arg, sizeof(arg));
+    }
+
+    // Waiting for players: any team pick (RED, BLU, Random) puts the player on BLU
+    if (IsBluOnlyPhase() && !g_bIsZombie[client] && !StrEqual(arg, "spectate", false))
+    {
+        if (TF2_GetClientTeam(client) != TFTeam_Blue)
+        {
+            ChangeClientTeam(client, view_as<int>(TFTeam_Blue));
+            if (g_bRoundActive)
+            {
+                g_bWasHumanAtOutbreak[client] = true;
+                TF2_RespawnPlayer(client);
+            }
+        }
+        ShowBlueClassMenuIfNeeded(client);
+        return Plugin_Handled;
+    }
+
+    if (!g_bRoundActive)
+    {
+        return Plugin_Continue;
     }
 
     if (StrEqual(arg, "spectate", false))
@@ -1915,6 +2032,7 @@ public Action Command_JoinTeam(int client, const char[] command, int argc)
             ChangeClientTeam(client, view_as<int>(TFTeam_Blue));
             TF2_RespawnPlayer(client);
         }
+        ShowBlueClassMenuIfNeeded(client);
         return Plugin_Handled;
     }
 
@@ -1995,7 +2113,7 @@ public void Frame_CheckWinConditions(int skipClient)
             g_bSoloRestarting = true;
             PrintToChatAll("%s \x0766CCFFEnough players are here! \x07EBEBEBThe round restarts in %d seconds.", RLZE_CHAT_TAG, SOLO_RESTART_DELAY);
             LogMessage("Free-roam round: %d players now, restarting the round.", players);
-            ServerCommand("mp_restartgame %d", SOLO_RESTART_DELAY);
+            RestartRoundIn(SOLO_RESTART_DELAY);
         }
         return;
     }
@@ -2199,7 +2317,7 @@ public Action Timer_VerifyRoundWin(Handle timer, int attempt)
     LogError("Round win still did not take on %s (round state %d): restarting the round.", mapName, view_as<int>(state));
     PrintToChatAll("%s The round could not end normally, restarting it.", RLZE_CHAT_TAG);
     g_bAwaitingRoundEnd = false;
-    ServerCommand("mp_restartgame 1");
+    RestartRoundIn(1);
     return Plugin_Stop;
 }
 

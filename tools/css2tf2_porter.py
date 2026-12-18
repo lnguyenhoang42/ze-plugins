@@ -246,6 +246,9 @@ ENT_BLOCK_RE = re.compile(r"\{([^{}]*)\}", re.DOTALL)
 KV_PAIR_RE = re.compile(r'"([^"]*)"\s*"([^"]*)"')
 
 
+ADMIN_BUTTON_RE = re.compile(r"(admin|zm_mode|killall)", re.I)
+
+
 def get_kv(ent: KVList, key: str, default: str = "") -> str:
     k_low = key.lower()
     for k, v in ent:
@@ -723,9 +726,11 @@ def rewrite_entities(
             if dmg >= 5000 and get_kv(ent, "StartDisabled", "0") == "1":
                 report.nuke_hurts_found += 1
 
-        # 7. Scan Redline ZE MapProfile heuristics
+        # 7. Scan Redline ZE MapProfile heuristics. Only clear admin-room names: words like "nuke",
+        # "stage" or "level" also name real progression buttons (ze_italy_town's button_nuke ends the
+        # map, ze_facility's stage1_* buttons open the way), and an ignored button can't be pressed.
         if cls in ("func_button", "func_rot_button") and tname:
-            if re.search(r"(admin|stage|level|extreme|zm_mode|nuke|killall)", tname, re.I):
+            if ADMIN_BUTTON_RE.search(tname):
                 report.admin_buttons.append(tname)
 
         if cls == "math_counter" and tname:
