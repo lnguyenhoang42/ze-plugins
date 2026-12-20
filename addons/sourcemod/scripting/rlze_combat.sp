@@ -96,6 +96,10 @@ float g_flPreDamageVel[MAXPLAYERS + 1][VEC3_LEN];
 bool  g_bBlastJumpPending[MAXPLAYERS + 1];
 bool  g_bSizePushPending[MAXPLAYERS + 1];
 float g_flSizePreVel[MAXPLAYERS + 1][VEC3_LEN];
+float g_flSizePreBoxVolume[MAXPLAYERS + 1];  // collision box volume TF2 uses for the push (scaled, ducked or not)
+bool  g_bSizePreDucked[MAXPLAYERS + 1];
+bool  g_bSizePreOnGround[MAXPLAYERS + 1];
+bool  g_bZombieHitPending[MAXPLAYERS + 1];   // Survivor hit on a Zombie: our knockback is the only push it gets
 float g_flLastWhipSwing[MAXPLAYERS + 1];
 bool  g_bConfigsExecuted; // this map's server.cfg / map configs have run
 int   g_iBlastPreHealth[MAXPLAYERS + 1];
@@ -121,6 +125,12 @@ int   g_iSniperClimbsInAir[MAXPLAYERS + 1];
 // Zombie off the floor or slow it, so they only cancelled its run and pinned it in place. Their pushes
 // are summed over a short, decaying window and the pop / slow use that sum instead of the single hit.
 #define KB_BURST_WINDOW 0.30
+
+// TF2 damage push (tf_player.cpp DamageForce): damage x (STOCK_HULL_VOLUME / own box volume) x force, capped.
+#define STOCK_HULL_VOLUME        188928.0   // 48 x 48 x 82, standing stock player
+#define STOCK_DUCK_HULL_VOLUME   142848.0   // 48 x 48 x 62, ducked stock player
+#define STOCK_SELF_DUCK_VOLUME   126720.0   // 48 x 48 x 55, what TF2 uses for a ducked player's own blast
+#define DAMAGE_FORCE_CAP         1000.0
 float g_flKbBurst[MAXPLAYERS + 1];
 float g_flKbBurstTime[MAXPLAYERS + 1];
 float g_vLadderNormal[MAXPLAYERS + 1][VEC3_LEN];
@@ -990,7 +1000,7 @@ void DoBowExplosion(int owner, int launcher, const float pos[VEC3_LEN])
         if (kbDmg > 0.0 && IsClientInGame(z) && IsPlayerAlive(z) && RLZE_IsRoundActive())
         {
             float falloff = 1.0 - 0.5 * (dist / radius);
-            ApplyZombieKnockback(z, owner, owner, launcher, kbDmg * falloff, DMG_BLAST);
+            ApplyZombieKnockback(z, owner, owner, launcher, kbDmg * falloff, DMG_BLAST, (GetEntityFlags(z) & FL_ONGROUND) != 0);
             TryApplyKnockbackStun(z, owner, kbDmg * falloff * g_cvKbScale.FloatValue);
         }
     }
@@ -1929,6 +1939,14 @@ bool IsSurvivorSafe(int client)
     return !(LibraryExists("redline_ze") && RLZE_IsPlayerZombie(client));
 }
 
+// A Survivor damaging a Zombie during a live round: TF2's own push is blocked and our knockback is used.
+bool IsSurvivorHitOnZombie(int victim, int attacker)
+{
+    return attacker >= 1 && attacker <= MaxClients && attacker != victim && IsClientInGame(attacker)
+        && LibraryExists("redline_ze") && RLZE_IsRoundActive()
+        && RLZE_IsPlayerZombie(victim) && !RLZE_IsPlayerZombie(attacker);
+}
+
 public Action OnClientTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[VEC3_LEN], float damagePosition[VEC3_LEN], int damagecustom)
 {
     if (!IsRedlineEnabled() || !IsPlayerAlive(victim))
@@ -1936,13 +1954,22 @@ public Action OnClientTakeDamage(int victim, int &attacker, int &inflictor, floa
         return Plugin_Continue;
     }
 
-    // Remember the velocity before TF2 pushes a shrunken player, so Post can put the push back to the
-    // size of a stock player (see sm_rlze_size_push_fix).
+    // Remember the velocity before TF2 pushes this player. A Zombie hit by a Survivor gets only our own
+    // knockback: Post puts its velocity back first, because some TF2 pushes (the Force-a-Nature's) skip
+    // DMG_PREVENT_PHYSICS_FORCE. Anyone else who is shrunken gets TF2's push scaled back to a stock-size
+    // player in Post (see sm_rlze_size_push_fix).
     g_bSizePushPending[victim] = false;
-    if (g_cvSizePushFix.BoolValue && attacker >= 1 && attacker <= MaxClients
-        && (damagetype & DMG_PREVENT_PHYSICS_FORCE) == 0 && GetPlayerModelScale(victim) < 0.999)
+    g_bZombieHitPending[victim] = false;
+    if (IsSurvivorHitOnZombie(victim, attacker))
     {
         GetEntPropVector(victim, Prop_Data, "m_vecVelocity", g_flSizePreVel[victim]);
+        g_bSizePreOnGround[victim] = (GetEntityFlags(victim) & FL_ONGROUND) != 0;
+        g_bZombieHitPending[victim] = true;
+    }
+    else if (g_cvSizePushFix.BoolValue && attacker >= 1 && attacker <= MaxClients
+        && (damagetype & DMG_PREVENT_PHYSICS_FORCE) == 0 && GetPlayerModelScale(victim) < 0.999)
+    {
+        CaptureSizePushState(victim);
         g_bSizePushPending[victim] = true;
     }
 
@@ -1981,7 +2008,7 @@ public Action OnClientTakeDamage(int victim, int &attacker, int &inflictor, floa
         return Plugin_Changed;
     }
 
-    if (RLZE_IsPlayerZombie(victim) && attacker >= 1 && attacker <= MaxClients && attacker != victim && !RLZE_IsPlayerZombie(attacker))
+    if (IsSurvivorHitOnZombie(victim, attacker))
     {
         damagetype |= DMG_PREVENT_PHYSICS_FORCE;
         return Plugin_Changed;
@@ -2014,13 +2041,23 @@ public void OnClientTakeDamagePost(int victim, int attacker, int inflictor, floa
     {
         g_bBlastJumpPending[victim] = false;
         g_bSizePushPending[victim] = false;
+        g_bZombieHitPending[victim] = false;
         return;
+    }
+
+    // Survivor hit on a Zombie: undo any push TF2 gave it anyway (the Force-a-Nature's knockback skips
+    // DMG_PREVENT_PHYSICS_FORCE), so only our knockback below moves it and the two never stack.
+    bool zombieHit = g_bZombieHitPending[victim];
+    g_bZombieHitPending[victim] = false;
+    if (zombieHit)
+    {
+        TeleportEntity(victim, NULL_VECTOR, NULL_VECTOR, g_flSizePreVel[victim]);
     }
 
     if (g_bSizePushPending[victim])
     {
         g_bSizePushPending[victim] = false;
-        FixSizePush(victim, attacker, damage);
+        FixSizePush(victim, attacker, damage, damagecustom);
     }
 
     // Scale the self-blast impulse even when the jump dealt 0 damage (Uber, Gunboats rounding...)
@@ -2071,7 +2108,9 @@ public void OnClientTakeDamagePost(int victim, int attacker, int inflictor, floa
 
     // Soldier Kamikaze: 500 damage would fling Zombies across the map, keep its push small
     float kbDamage = (damagecustom == TF_CUSTOM_TAUNT_GRENADE) ? damage * g_cvKamikazeKbScale.FloatValue : damage;
-    float burst = ApplyZombieKnockback(victim, attacker, inflictor, weapon, kbDamage, damagetype);
+    // TF2 may have cleared FL_ONGROUND while pushing (Force-a-Nature), so use the state from before the hit
+    bool onGround = zombieHit ? g_bSizePreOnGround[victim] : (GetEntityFlags(victim) & FL_ONGROUND) != 0;
+    float burst = ApplyZombieKnockback(victim, attacker, inflictor, weapon, kbDamage, damagetype, onGround);
     TryApplyKnockbackStun(victim, attacker, burst);
     TryApplyWeaponStun(victim, attacker, weapon, inflictor);
 }
@@ -2096,62 +2135,102 @@ float GetCvarOr(const char[] name, float fallback)
     return (cv != null) ? cv.FloatValue : fallback;
 }
 
-// TF2's push is damage * (48*48*82 / own hull volume) * scale, capped at 1000 speed. A player shrunk to s
-// has s^3 of the volume, so the push is 1/s^3 too strong. An uncapped push is scaled back exactly; a push
-// that hit the cap is rebuilt from the damage with TF2's own force scales (what a stock player gets).
-void FixSizePush(int victim, int attacker, float damage)
+// TF2 pushes a player by damage x (STOCK_HULL_VOLUME / own collision box volume) x force, capped at
+// DAMAGE_FORCE_CAP (tf_player.cpp DamageForce). The box follows the model scale, so a player shrunk to s is
+// pushed 1/s^3 too hard. Two stock details the shrunken box loses:
+// - a ducked player's own blast uses a box 55 tall instead of 62 (TF2 matches the box against the unscaled
+//   duck hull, which a scaled box never equals), so stock crouch jumps are 82/55 = 1.49x a standing one;
+// - the cap comes before the Heavy's x0.5 and before weapon attributes (self push, force reduction).
+// Record the box TF2 is about to use, so Post can work out both pushes from the same inputs.
+void CaptureSizePushState(int client)
+{
+    GetEntPropVector(client, Prop_Data, "m_vecVelocity", g_flSizePreVel[client]);
+
+    float mins[VEC3_LEN];
+    float maxs[VEC3_LEN];
+    GetEntPropVector(client, Prop_Send, "m_vecMins", mins);
+    GetEntPropVector(client, Prop_Send, "m_vecMaxs", maxs);
+    float sx = maxs[AXIS_X] - mins[AXIS_X];
+    float sy = maxs[AXIS_Y] - mins[AXIS_Y];
+    float sz = maxs[AXIS_Z] - mins[AXIS_Z];
+
+    float scale = GetPlayerModelScale(client);
+    g_bSizePreDucked[client] = sz < 72.0 * scale;   // standing box is 82 x scale, ducked 62 x scale
+    g_flSizePreBoxVolume[client] = sx * sy * sz;
+    if (g_flSizePreBoxVolume[client] < 1.0)
+    {
+        // No usable box: fall back to the hull TF2 would have scaled
+        g_flSizePreBoxVolume[client] = (g_bSizePreDucked[client] ? STOCK_DUCK_HULL_VOLUME : STOCK_HULL_VOLUME) * scale * scale * scale;
+    }
+    g_bSizePreOnGround[client] = (GetEntityFlags(client) & FL_ONGROUND) != 0;
+}
+
+// Factor that turns the push TF2 gave a player with box volume rawVolume into the push a stock-size player
+// (box volume stockVolume) gets from the same hit. Both sides are capped separately, so an uncapped push
+// is scaled by the plain volume ratio (damage and force cancel out) and a capped one is rebuilt; whatever
+// TF2 multiplied in after the cap stays in the measured push.
+float StockPushFactor(float damage, float force, float rawVolume, float stockVolume)
+{
+    if (rawVolume <= 0.0 || stockVolume <= 0.0)
+    {
+        return 1.0;
+    }
+    if (damage <= 0.0 || force <= 0.0)
+    {
+        return rawVolume / stockVolume;
+    }
+    float rawLen = FloatMin(DAMAGE_FORCE_CAP, damage * force * STOCK_HULL_VOLUME / rawVolume);
+    float stockLen = FloatMin(DAMAGE_FORCE_CAP, damage * force * STOCK_HULL_VOLUME / stockVolume);
+    return stockLen / rawLen;
+}
+
+// TF2's force scale for this hit (tf_player.cpp ApplyPushFromDamage). It only matters near the cap.
+float GetDamageForceScale(int victim, int attacker, int damagecustom)
+{
+    if (attacker != victim)
+    {
+        return GetCvarOr("tf_damageforcescale_other", 6.0);
+    }
+    switch (TF2_GetPlayerClass(victim))
+    {
+        case TFClass_Soldier:
+        {
+            return g_bSizePreOnGround[victim]
+                ? GetCvarOr("tf_damageforcescale_self_soldier_badrj", 5.0)
+                : GetCvarOr("tf_damageforcescale_self_soldier_rj", 10.0);
+        }
+        case TFClass_Pyro:
+        {
+            if (damagecustom == TF_CUSTOM_FLARE_EXPLOSION)
+            {
+                return GetCvarOr("tf_damageforcescale_pyro_jump", 8.5);
+            }
+        }
+    }
+    return 9.0;   // DAMAGE_FORCE_SCALE_SELF: stickies, the Caber, other self blasts
+}
+
+void FixSizePush(int victim, int attacker, float damage, int damagecustom)
 {
     float post[VEC3_LEN];
     float delta[VEC3_LEN];
     GetEntPropVector(victim, Prop_Data, "m_vecVelocity", post);
     SubtractVectors(post, g_flSizePreVel[victim], delta);
-    float len = GetVectorLength(delta);
-    if (len < 1.0)
+    if (GetVectorLength(delta) < 1.0)
     {
         return;
     }
 
-    float scale = GetPlayerModelScale(victim);
-    float stockLen = len * scale * scale * scale;
-    if (len >= 990.0 && damage > 0.0)
+    float stockVolume = STOCK_HULL_VOLUME;
+    if (g_bSizePreDucked[victim])
     {
-        float force;
-        if (attacker == victim)
-        {
-            switch (TF2_GetPlayerClass(victim))
-            {
-                case TFClass_Soldier:
-                {
-                    force = ((GetEntityFlags(victim) & FL_ONGROUND) != 0)
-                        ? GetCvarOr("tf_damageforcescale_self_soldier_badrj", 5.0)
-                        : GetCvarOr("tf_damageforcescale_self_soldier_rj", 10.0);
-                }
-                case TFClass_Pyro:
-                {
-                    force = GetCvarOr("tf_damageforcescale_pyro_jump", 8.5);
-                }
-                default:
-                {
-                    force = 9.0;
-                }
-            }
-        }
-        else
-        {
-            force = GetCvarOr("tf_damageforcescale_other", 6.0);
-            if (TF2_GetPlayerClass(victim) == TFClass_Heavy)
-            {
-                force *= 0.5;
-            }
-        }
-        stockLen = damage * force;
-    }
-    if (stockLen > 1000.0)
-    {
-        stockLen = 1000.0;
+        stockVolume = (attacker == victim) ? STOCK_SELF_DUCK_VOLUME : STOCK_DUCK_HULL_VOLUME;
     }
 
-    ScaleVector(delta, stockLen / len);
+    float factor = StockPushFactor(damage, GetDamageForceScale(victim, attacker, damagecustom),
+        g_flSizePreBoxVolume[victim], stockVolume);
+
+    ScaleVector(delta, factor);
     AddVectors(g_flSizePreVel[victim], delta, post);
     TeleportEntity(victim, NULL_VECTOR, NULL_VECTOR, post);
 }
@@ -2213,7 +2292,7 @@ void TryWhipEnemyBoost(int victim, int attacker, int weapon)
 }
 
 // Returns the Zombie's knockback burst after this hit (recent pushes summed, see KB_BURST_WINDOW).
-float ApplyZombieKnockback(int victim, int attacker, int inflictor, int weapon, float damage, int damagetype)
+float ApplyZombieKnockback(int victim, int attacker, int inflictor, int weapon, float damage, int damagetype, bool onGround)
 {
     float srcPos[VEC3_LEN];
     float dstPos[VEC3_LEN];
@@ -2284,7 +2363,7 @@ float ApplyZombieKnockback(int victim, int attacker, int inflictor, int weapon, 
 
     // The pop is the same for every class (no class resist): below ~150 speed the Zombie stays on the
     // floor and ground friction eats most of the push, which is why it could just walk back in.
-    if ((GetEntityFlags(victim) & FL_ONGROUND) != 0 && !isSentry && burst > g_cvKbBurstMin.FloatValue)
+    if (onGround && !isSentry && burst > g_cvKbBurstMin.FloatValue)
     {
         curVel[AXIS_Z] = FloatMax(curVel[AXIS_Z], g_cvKbUpwardLift.FloatValue);
     }
@@ -2502,4 +2581,9 @@ public void Frame_ApplySniperClimb(int userid)
 float FloatMax(float a, float b)
 {
     return (a > b) ? a : b;
+}
+
+float FloatMin(float a, float b)
+{
+    return (a < b) ? a : b;
 }

@@ -203,10 +203,10 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_kb_heavy_mult` | `0.50` | Knockback multiplier on Zombie Heavy (`0.50` = `50%` resistance). |
 | `sm_rlze_kb_sentry_mult` | `0.35` | Sentry Gun knockback multiplier to prevent pinning Zombies to ceilings. |
 | `sm_rlze_kb_max_speed` | `950.0` | Maximum horizontal knockback speed (`HU/s`) applied to Zombies. |
-| `sm_rlze_kb_upward_lift` | `165.0` | Slight upward lift applied when knocking back grounded Zombies. |
+| `sm_rlze_kb_upward_lift` | `200.0` | Slight upward lift applied when knocking back grounded Zombies. |
 | `sm_rlze_kb_approach_brake` | `1.0` | Share of a Zombie's run toward the shooter cancelled on each hit (`1.0` = full stop, `0` = none). |
 | `sm_rlze_kamikaze_kb_scale` | `0.25` | Knockback multiplier for the Kamikaze (grenade) taunt explosion. |
-| `sm_rlze_size_push_fix` | `1` | TF2 pushes a smaller player harder (push = damage x standard hull volume / own hull volume), so at `0.72` scale every push was ~2.7x stock. `1` = put self blasts (both teams, Caber included) and hits from other players back to stock-size pushes. |
+| `sm_rlze_size_push_fix` | `1` | TF2 pushes a smaller player harder (push = damage x standard hull volume / own hull volume), so at `0.72` scale every push was ~2.7x stock. `1` = put self blasts (both teams, Caber included) and hits from other players back to stock-size pushes, including TF2's bigger push for a crouched player's own blast. |
 | `sm_rlze_blastjump_scale` | `0.5` | Extra multiplier on Survivor rocket/sticky jump impulse on top of the size fix (`1.0` = stock height; `0.5` is about the height of earlier playtests, so no stage skips). |
 | `sm_rlze_bow_self_damage` | `15.0` | Damage a Survivor Sniper takes from their own exploding arrow (halved at the blast edge). |
 | `sm_rlze_whip_self_only` | `1` | Disciplinary Action: only the player swinging it gets the speed boost, and hitting an enemy boosts them too. |
