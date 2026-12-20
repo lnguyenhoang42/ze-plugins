@@ -152,7 +152,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_taunt_instakill` | `1` | Zombie taunt kills infect Survivors instantly; Survivor taunts on Zombies keep normal damage (Kamikaze excluded). |
 | `sm_rlze_world_wipe_win` | `1` | Survivors win if a map hazard (e.g. a finale nuke) wipes every Zombie at once. |
 | `sm_rlze_zombie_heavy_food` | `1` | Zombie Heavies keep their lunchbox secondary (Sandvich, Dalokohs, Steak...). |
-| `sm_rlze_zombie_voodoo_souls` | `1` | Give each Zombie class its Voodoo-Cursed Soul appearance (`0` = use the normal class model). |
+| `sm_rlze_zombie_voodoo_souls` | `1` | Give each Zombie class its Voodoo-Cursed Soul wearable and zombie skin, with TF2's Halloween holiday forced on ZE/ZM maps while enabled (`0` = normal class model). |
 | `sm_rlze_block_zombie_suicide` | `1` | After the outbreak, block `kill` / `explode` / spectator for Zombies (`0` = off, `1` = Alpha Zombies only, `2` = all Zombies). |
 | `sm_rlze_lasthuman` | `0` | Buff the last Survivor standing: bonus HP, mini-crits and a short uber (once per round). Off by default: with one-hit infection it rarely matters. |
 | `sm_rlze_lasthuman_hp` | `585` | Bonus (overheal) HP for the last Survivor. |
