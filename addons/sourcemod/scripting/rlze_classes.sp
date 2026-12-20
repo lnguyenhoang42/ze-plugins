@@ -1511,9 +1511,9 @@ void AddHumanClassLines(Panel panel, TFClassType cls)
         }
         case TFClass_Soldier:
         {
-            if (GetCvarFloat("sm_rlze_soldier_air_control", 0.5) < 0.999)
+            if (GetCvarFloat("sm_rlze_soldier_air_control", 1.0) < 0.999)
             {
-                AddInfoLine(panel, "- Less air control while rocket jumping (%d%%).", RoundToNearest(GetCvarFloat("sm_rlze_soldier_air_control", 0.5) * 100.0));
+                AddInfoLine(panel, "- Less air control while rocket jumping (%d%%).", RoundToNearest(GetCvarFloat("sm_rlze_soldier_air_control", 1.0) * 100.0));
             }
             AddInfoLine(panel, "- The Rocket Jumper is swapped for the stock launcher.");
         }

@@ -149,7 +149,7 @@ public void OnPluginStart()
     g_cvKbSentryMult      = CreateConVar("sm_rlze_kb_sentry_mult", "0.35", "Knockback multiplier for Sentry Guns to prevent sky-launches.", _, true, 0.05, true, 2.0);
     g_cvKbMaxHoriz        = CreateConVar("sm_rlze_kb_max_speed", "950.0", "Maximum horizontal knockback speed on Zombies.", _, true, 150.0, true, 1200.0);
     g_cvKbUpwardLift      = CreateConVar("sm_rlze_kb_upward_lift", "200.0", "Small upward pop (speed) when knocking back grounded Zombies. It lifts them off the floor so ground friction can't eat the push; below ~150 they stay glued to the floor.", _, true, 0.0, true, 350.0);
-    g_cvBlastJumpScale    = CreateConVar("sm_rlze_blastjump_scale", "0.5", "Extra multiplier on Survivor rocket/sticky jump impulse, on top of the player-size fix (1.0 = stock TF2 height; 0.5 is about the height of earlier playtests, so no stage skips).", _, true, 0.1, true, 1.0);
+    g_cvBlastJumpScale    = CreateConVar("sm_rlze_blastjump_scale", "0.75", "Extra multiplier on Survivor rocket/sticky jump speed, on top of the player-size fix (1.0 = stock TF2; 0.75 = about 56% of stock jump height, to keep stage skips in check).", _, true, 0.1, true, 1.0);
     g_cvSizePushFix       = CreateConVar("sm_rlze_size_push_fix", "1", "TF2 pushes a smaller player harder (push = damage x standard hull volume / own hull volume), so at sm_rlze_player_scale 0.72 every blast or hit pushed ~2.7x stock. 1 = scale pushes back to stock size (self blasts on both teams incl. the Caber, hits from other players).", _, true, 0.0, true, 1.0);
     g_cvKbBurstMin        = CreateConVar("sm_rlze_kb_burst_min", "30.0", "Knockback (summed over 0.3 s) a grounded Zombie needs before it gets the upward pop and the short slow. Lower = scattered hits (minigun spray) still lift and slow it.", _, true, 0.0, true, 500.0);
     g_cvBowSelfDamage     = CreateConVar("sm_rlze_bow_self_damage", "15.0", "Damage a Survivor Sniper takes from their own exploding arrow when it catches them (halved at the edge of the blast). 0 = none.", _, true, 0.0, true, 200.0);
@@ -170,7 +170,7 @@ public void OnPluginStart()
     g_cvFallDamageScale   = CreateConVar("sm_rlze_falldamage_scale", "0.25", "Fall damage multiplier for Human Survivors (Zombies take none).", _, true, 0.0, true, 1.0);
 
     g_cvScoutSpeedScale    = CreateConVar("sm_rlze_scout_speed_scale", "0.85", "Speed multiplier for Human Scouts (1.0 = stock TF2 Scout speed).", _, true, 0.5, true, 1.5);
-    g_cvSoldierAirControl  = CreateConVar("sm_rlze_soldier_air_control", "0.5", "Air control of Survivor Soldiers while rocket jumping (1.0 = stock, 0.5 = half), against pogo / air-strafe tricks.", _, true, 0.1, true, 1.0);
+    g_cvSoldierAirControl  = CreateConVar("sm_rlze_soldier_air_control", "1.0", "Air control of Survivor Soldiers while rocket jumping (1.0 = stock, 0.5 = half), against pogo / air-strafe tricks.", _, true, 0.1, true, 1.0);
     g_cvDemoAirControl     = CreateConVar("sm_rlze_demo_air_control", "1.0", "Air control of Survivor Demomen while sticky jumping (1.0 = stock).", _, true, 0.1, true, 1.0);
     g_cvDemoTrimpAirStop   = CreateConVar("sm_rlze_demo_trimp_air_stop", "0", "Stop Survivor Demoman horizontal momentum midair after a shield trimp (0 = off, 1 = on).", _, true, 0.0, true, 1.0);
     g_cvTideTurnerTurnRate = CreateConVar("sm_rlze_tide_turner_turn_rate", "0", "Maximum Survivor Tide Turner turning speed while charging, in degrees per second (0 = off, e.g. 120).", _, true, 0.0, true, 720.0);

@@ -207,7 +207,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_kb_approach_brake` | `1.0` | Share of a Zombie's run toward the shooter cancelled on each hit (`1.0` = full stop, `0` = none). |
 | `sm_rlze_kamikaze_kb_scale` | `0.25` | Knockback multiplier for the Kamikaze (grenade) taunt explosion. |
 | `sm_rlze_size_push_fix` | `1` | TF2 pushes a smaller player harder (push = damage x standard hull volume / own hull volume), so at `0.72` scale every push was ~2.7x stock. `1` = put self blasts (both teams, Caber included) and hits from other players back to stock-size pushes, including TF2's bigger push for a crouched player's own blast. |
-| `sm_rlze_blastjump_scale` | `0.5` | Extra multiplier on Survivor rocket/sticky jump impulse on top of the size fix (`1.0` = stock height; `0.5` is about the height of earlier playtests, so no stage skips). |
+| `sm_rlze_blastjump_scale` | `0.75` | Extra multiplier on Survivor rocket/sticky jump speed on top of the size fix (`1.0` = stock; `0.75` is about 56% of stock jump height, to keep stage skips in check). |
 | `sm_rlze_bow_self_damage` | `15.0` | Damage a Survivor Sniper takes from their own exploding arrow (halved at the blast edge). |
 | `sm_rlze_whip_self_only` | `1` | Disciplinary Action: only the player swinging it gets the speed boost, and hitting an enemy boosts them too. |
 | `sm_rlze_whip_enemy_boost_time` | `3.6` | Seconds of whip speed boost for hitting an enemy (`0` = none). |
@@ -223,7 +223,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_sniper_climb_cooldown` | `1.5` | Seconds between two wall-climb boosts. |
 | `sm_rlze_sniper_climb_max` | `3` | Wall-climb boosts before the Sniper must touch the ground again (`0` = no limit). |
 | `sm_rlze_sniper_climb_speed` | `480.0` | Upward speed of one wall-climb boost. |
-| `sm_rlze_soldier_air_control` | `0.5` | Survivor Soldier air control while rocket jumping (`1.0` = stock). |
+| `sm_rlze_soldier_air_control` | `1.0` | Survivor Soldier air control while rocket jumping (`1.0` = stock). |
 | `sm_rlze_demo_air_control` | `1.0` | Survivor Demoman air control while sticky jumping (`1.0` = stock). |
 | `sm_rlze_demo_trimp_air_stop` | `0` | Stop Survivor Demoman horizontal speed midair after a shield trimp (`1` = on; off until playtested). |
 | `sm_rlze_tide_turner_turn_rate` | `0` | Tide Turner maximum yaw turn rate while charging, in degrees per second (`0` = off; try `120`). |
