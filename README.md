@@ -17,7 +17,7 @@ Redline ZE is split into eight independent plugins communicating through a light
 
 | Plugin | File | Core Responsibilities |
 |---|---|---|
-| **Core Engine** | `rlze_core.smx` | Manages setup respawns and strict Outbreak team assignment, applies uniform player scale, prevents Human HP carryover, infects with one Zombie melee hit (Zombie Demoman / Spy: a few hits), preserves Demoknight shields and Spy invis watches, and manages the round clock. |
+| **Core Engine** | `rlze_core.smx` | Manages setup respawns and strict Outbreak team assignment, applies uniform player scale, prevents Human HP carryover, infects with one Zombie melee hit (Survivor Demoman / Spy have a defense, Zombie Spies hit softer unless they backstab), preserves Demoknight shields and Spy invis watches, and manages the round clock. |
 | **Map Bridge** | `rlze_mapbridge.smx` | Loads per-map profiles, handles **hit-to-press switches**, glows and boss HUD, provides owner-only flashlights and stage auto-win, and suppresses **VoiceSubtitle** text and silent `/command` chat triggers (public `!commands` stay visible) without disabling the commands or voice audio. |
 | **Map Items** | `rlze_items.smx` | Pickup / use / drop of ported CS:S map items (carrier prop + pickup relay, middle-click or `!item` to use, `!drop` to drop), glowing orbs and a left-side item HUD. |
 | **Player Votes** | `rlze_votes.smx` | Player-started `!voteslay`, `!votemute` (voice), `!votegag` (chat) and `!votekick` with a pass ratio, a minimum Yes count, cooldowns, admin immunity and a temporary rejoin block after a kick. |
@@ -153,7 +153,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_world_wipe_win` | `1` | Survivors win if a map hazard (e.g. a finale nuke) wipes every Zombie at once. |
 | `sm_rlze_zombie_heavy_food` | `1` | Zombie Heavies keep their lunchbox secondary (Sandvich, Dalokohs, Steak...). |
 | `sm_rlze_block_zombie_suicide` | `1` | After the outbreak, block `kill` / `explode` / spectator for Zombies (`0` = off, `1` = Alpha Zombies only, `2` = all Zombies). |
-| `sm_rlze_lasthuman` | `1` | Buff the last Survivor standing: bonus HP, mini-crits and a short uber (once per round). |
+| `sm_rlze_lasthuman` | `0` | Buff the last Survivor standing: bonus HP, mini-crits and a short uber (once per round). Off by default: with one-hit infection it rarely matters. |
 | `sm_rlze_lasthuman_hp` | `585` | Bonus (overheal) HP for the last Survivor. |
 | `sm_rlze_lasthuman_uber` | `2.0` | Seconds of uber for the last Survivor (`0` = none). |
 | `sm_rlze_infect_stun` | `3.0` | Seconds a Survivor infected in place can't move or attack after turning (`0` = off). |
@@ -162,8 +162,13 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_zm_mode` | `-1` | ZM survival rules: Survivors win when the round timer runs out and Zombies respawn without a life limit. `-1` = on for `zm_*` maps only, `0` = off, `1` = on (a map profile can force it). |
 | `sm_rlze_zm_roundtime` | `240` | Round length in seconds in ZM mode when the map doesn't set its own (`roundtime_new`). |
 | `sm_rlze_zm_zombie_lives` | `0` | Max lives per round for every Zombie in ZM mode (`0` = infinite). |
-| `sm_rlze_infect_hits_demo` | `2` | Melee hits from Zombie Demomen a Survivor takes before turning. Every other Zombie class infects in one hit. |
-| `sm_rlze_infect_hits_spy` | `2` | Melee hits from Zombie Spies a Survivor takes before turning (a backstab always infects at once). |
+| `sm_rlze_infect_share_demo` | `0.35` | Survivor Demoman defense: a Zombie melee hit takes this share of their max HP instead of turning them; a hit that would reach 0 HP turns them. |
+| `sm_rlze_infect_share_spy` | `0.50` | Survivor Spy defense, the same way. With the Dead Ringer ready they feign instead of turning. |
+| `sm_rlze_infect_share_zspy` | `0.50` | A Zombie Spy hit (not a backstab) on any other Survivor takes this share (2 hits). A backstab always turns at once. |
+| `sm_rlze_infect_share_zspy_defense` | `0.35` | A Zombie Spy hit (not a backstab) on a Survivor Demoman or Spy. |
+| `sm_rlze_zombie_drain_melee` | `1` | Zombie Heavy GRU / Eviction Notice / Bread Bite: `1` = keep the weapon with its max-health drain off, `0` = swap it for stock Fists. |
+| `sm_rlze_class_change_setup` | `1` | During the setup countdown a Survivor who changes class respawns at once as the new class (full health, back at spawn). Locked at the outbreak. |
+| `sm_rlze_outbreak_sound` | `Announcer.AM_RoundStartRandom` | Game sound played to everyone at the outbreak (empty = none). |
 | `sm_rlze_class_change_alpha` | `20` | Seconds after spawning in which an Alpha Zombie can change class on the spot, once (`0` = off). |
 | `sm_rlze_class_change_zombie` | `5` | Same for regular Zombies, after spawning or turning. |
 | `sm_rlze_alpha_replace` | `1` | If the last Zombie disconnects or goes to spectator, a random living Survivor becomes a new Alpha (needs 2+ Survivors) instead of the Survivors winning. |
@@ -172,7 +177,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | ConVar | Default | Description |
 |---|---|---|
 | `sm_rlze_entity_glows` | `1` | Spawn 3D **Green** glow orbs on usable buttons and highlight shootable breakables **Yellow**. |
-| `sm_rlze_announce_buttons` | `1` | Announce in chat when a Survivor triggers a map switch (`5s` per-switch anti-spam cooldown). |
+| `sm_rlze_announce_buttons` | `0` | Announce in chat when a Survivor triggers a map switch (`5s` per-switch anti-spam cooldown). Off by default: buttons that can be pressed again spam chat. |
 | `sm_rlze_button_hit_range` | `108.0` | How close (to the button's nearest edge) a melee swing or shot must be to press a map button. |
 | `sm_rlze_zombie_buttons` | `1` | `1` lets Zombies press map buttons by hitting them too (CS:S ZE behaviour), `0` = Survivors only. A map profile's `human_only_buttons` overrides this. |
 | `sm_rlze_hud_timers` | `1` | Parse map `say` countdowns into up to 3 simultaneous live `⏱` HUD timers. |
@@ -193,14 +198,19 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 ### `redline_ze_combat.cfg`
 | ConVar | Default | Description |
 |---|---|---|
-| `sm_rlze_kb_scale` | `10.0` | Base Zombie horizontal knockback multiplier per damage point. |
+| `sm_rlze_kb_scale` | `14.0` | Base Zombie horizontal knockback multiplier per damage point (our own push, not affected by player size). |
+| `sm_rlze_kb_burst_min` | `30.0` | Knockback (summed over 0.3 s) a grounded Zombie needs before the upward pop and the short slow, so scattered hits still lift and slow it. |
 | `sm_rlze_kb_heavy_mult` | `0.50` | Knockback multiplier on Zombie Heavy (`0.50` = `50%` resistance). |
 | `sm_rlze_kb_sentry_mult` | `0.35` | Sentry Gun knockback multiplier to prevent pinning Zombies to ceilings. |
 | `sm_rlze_kb_max_speed` | `950.0` | Maximum horizontal knockback speed (`HU/s`) applied to Zombies. |
-| `sm_rlze_kb_upward_lift` | `165.0` | Slight upward lift applied when knocking back grounded Zombies. |
+| `sm_rlze_kb_upward_lift` | `200.0` | Slight upward lift applied when knocking back grounded Zombies. |
 | `sm_rlze_kb_approach_brake` | `1.0` | Share of a Zombie's run toward the shooter cancelled on each hit (`1.0` = full stop, `0` = none). |
 | `sm_rlze_kamikaze_kb_scale` | `0.25` | Knockback multiplier for the Kamikaze (grenade) taunt explosion. |
-| `sm_rlze_blastjump_scale` | `0.40` | Multiplier on Survivor rocket/sticky jump impulse to prevent stage skips (also during waiting-for-players). |
+| `sm_rlze_size_push_fix` | `1` | TF2 pushes a smaller player harder (push = damage x standard hull volume / own hull volume), so at `0.72` scale every push was ~2.7x stock. `1` = put self blasts (both teams, Caber included) and hits from other players back to stock-size pushes, including TF2's bigger push for a crouched player's own blast. |
+| `sm_rlze_blastjump_scale` | `0.75` | Extra multiplier on Survivor rocket/sticky jump speed on top of the size fix (`1.0` = stock; `0.75` is about 56% of stock jump height, to keep stage skips in check). |
+| `sm_rlze_bow_self_damage` | `15.0` | Damage a Survivor Sniper takes from their own exploding arrow (halved at the blast edge). |
+| `sm_rlze_whip_self_only` | `1` | Disciplinary Action: only the player swinging it gets the speed boost, and hitting an enemy boosts them too. |
+| `sm_rlze_whip_enemy_boost_time` | `3.6` | Seconds of whip speed boost for hitting an enemy (`0` = none). |
 | `sm_rlze_blastjump_selfdmg_floor` | `60` | Max HP a Survivor loses from a rocket/sticky jump off the floor (`0` = stock). |
 | `sm_rlze_blastjump_selfdmg_wall` | `30` | Max HP a Survivor loses from a rocket/sticky jump off a wall or ceiling (`0` = stock). |
 | `sm_rlze_infinite_ammo` | `1` | Automatically refill Survivor primary & secondary reserve ammo every second. |
@@ -213,7 +223,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_sniper_climb_cooldown` | `1.5` | Seconds between two wall-climb boosts. |
 | `sm_rlze_sniper_climb_max` | `3` | Wall-climb boosts before the Sniper must touch the ground again (`0` = no limit). |
 | `sm_rlze_sniper_climb_speed` | `480.0` | Upward speed of one wall-climb boost. |
-| `sm_rlze_soldier_air_control` | `0.5` | Survivor Soldier air control while rocket jumping (`1.0` = stock). |
+| `sm_rlze_soldier_air_control` | `1.0` | Survivor Soldier air control while rocket jumping (`1.0` = stock). |
 | `sm_rlze_demo_air_control` | `1.0` | Survivor Demoman air control while sticky jumping (`1.0` = stock). |
 | `sm_rlze_demo_trimp_air_stop` | `0` | Stop Survivor Demoman horizontal speed midair after a shield trimp (`1` = on; off until playtested). |
 | `sm_rlze_tide_turner_turn_rate` | `0` | Tide Turner maximum yaw turn rate while charging, in degrees per second (`0` = off; try `120`). |

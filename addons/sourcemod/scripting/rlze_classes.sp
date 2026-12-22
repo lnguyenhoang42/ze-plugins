@@ -1453,7 +1453,7 @@ void ShowClassInfo(int client, bool zombie, TFClassType cls, bool automatic)
     {
         AddZombieClassLines(panel, cls);
         panel.DrawText(" ");
-        panel.DrawText("All Zombies: one melee hit infects a Survivor (Demoman / Spy need more).");
+        panel.DrawText("All Zombies: one melee hit infects a Survivor (Survivor Demoman / Spy take more).");
         panel.DrawText("Taunt kills infect instantly. Aim at a Human to see their HP.");
     }
     else
@@ -1511,10 +1511,9 @@ void AddHumanClassLines(Panel panel, TFClassType cls)
         }
         case TFClass_Soldier:
         {
-            AddInfoLine(panel, "- Rocket jumps are weaker (no skipping stages).");
-            if (GetCvarFloat("sm_rlze_soldier_air_control", 0.5) < 0.999)
+            if (GetCvarFloat("sm_rlze_soldier_air_control", 1.0) < 0.999)
             {
-                AddInfoLine(panel, "- Less air control while rocket jumping (%d%%).", RoundToNearest(GetCvarFloat("sm_rlze_soldier_air_control", 0.5) * 100.0));
+                AddInfoLine(panel, "- Less air control while rocket jumping (%d%%).", RoundToNearest(GetCvarFloat("sm_rlze_soldier_air_control", 1.0) * 100.0));
             }
             AddInfoLine(panel, "- The Rocket Jumper is swapped for the stock launcher.");
         }
@@ -1525,8 +1524,9 @@ void AddHumanClassLines(Panel panel, TFClassType cls)
         }
         case TFClass_DemoMan:
         {
-            AddInfoLine(panel, "- Sticky jumps are weaker (no skipping stages).");
             AddInfoLine(panel, "- The Sticky Jumper is swapped for the stock launcher.");
+            AddInfoLine(panel, "- Defense: a Zombie hit takes %d%% of your max HP", RoundToNearest(GetCvarFloat("sm_rlze_infect_share_demo", 0.35) * 100.0));
+            AddInfoLine(panel, "  instead of turning you (a backstab still does).");
         }
         case TFClass_Heavy:
         {
@@ -1568,7 +1568,8 @@ void AddHumanClassLines(Panel panel, TFClassType cls)
             AddInfoLine(panel, "- Hold the Sapper, press R or M1 on the ground to plant");
             AddInfoLine(panel, "  a Freeze Tripmine (%d per round).", g_cvSpyMinesMax.IntValue);
             AddInfoLine(panel, "- Backstab: %d damage. Spy-cicle: 350 + freeze.", RoundToNearest(GetCvarFloat("sm_rlze_backstab_damage", 600.0)));
-            AddInfoLine(panel, "- With the Dead Ringer ready, a Zombie hit on you deals at most 65.");
+            AddInfoLine(panel, "- Defense: a Zombie hit takes %d%% of your max HP", RoundToNearest(GetCvarFloat("sm_rlze_infect_share_spy", 0.50) * 100.0));
+            AddInfoLine(panel, "  instead of turning you. Dead Ringer ready: you feign, never turn.");
             AddInfoLine(panel, "- Cloak lasts %d%% of normal. Cloak and Dagger is disabled.", RoundToNearest(g_cvCloakTimeScale.FloatValue * 100.0));
         }
     }
@@ -1595,13 +1596,19 @@ void AddZombieClassLines(Panel panel, TFClassType cls)
         case TFClass_DemoMan:
         {
             AddInfoLine(panel, "- Takes 15%% less knockback. You keep your shield.");
-            AddInfoLine(panel, "- A Survivor turns after %d of your melee hits.", RoundToNearest(GetCvarFloat("sm_rlze_infect_hits_demo", 2.0)));
         }
         case TFClass_Heavy:
         {
             AddInfoLine(panel, "- The tank: takes %d%% less knockback.", RoundToNearest((1.0 - GetCvarFloat("sm_rlze_kb_heavy_mult", 0.5)) * 100.0));
             AddInfoLine(panel, "- You keep your Sandvich / food.");
-            AddInfoLine(panel, "- The GRU and other health-drain melees become Fists.");
+            if (GetCvarFloat("sm_rlze_zombie_drain_melee", 1.0) > 0.0)
+            {
+                AddInfoLine(panel, "- The GRU and other health-drain melees don't drain you.");
+            }
+            else
+            {
+                AddInfoLine(panel, "- The GRU and other health-drain melees become Fists.");
+            }
         }
         case TFClass_Medic:
         {
@@ -1617,7 +1624,7 @@ void AddZombieClassLines(Panel panel, TFClassType cls)
         {
             AddInfoLine(panel, "- You keep the Invis Watch / Dead Ringer (cloak lasts %d%% of normal).", RoundToNearest(g_cvCloakTimeScale.FloatValue * 100.0));
             AddInfoLine(panel, "- Knocked back 10%% more. A backstab infects at once;");
-            AddInfoLine(panel, "  other hits: a Survivor turns after %d of them.", RoundToNearest(GetCvarFloat("sm_rlze_infect_hits_spy", 2.0)));
+            AddInfoLine(panel, "  other hits take %d%% of a Survivor's max HP.", RoundToNearest(GetCvarFloat("sm_rlze_infect_share_zspy", 0.50) * 100.0));
         }
     }
     AddInfoLine(panel, "- Zombies take no fall damage.");
