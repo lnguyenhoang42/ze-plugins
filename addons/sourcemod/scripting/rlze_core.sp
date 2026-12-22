@@ -159,8 +159,8 @@ bool  g_bTurnStunAlpha[MAXPLAYERS + 1];
 bool  g_bAdminSlain[MAXPLAYERS + 1];        // the next death is an admin slay: no life used, not a map kill
 
 // Voodoo-Cursed Soul wearables (TF2 item defs by TFClassType: Scout..Engineer).
-#define SKIN_ZOMBIE             5
-#define SKIN_ZOMBIE_SPY        23
+#define SKIN_ZOMBIE             4   // RED zombie skin (5 = BLU); Zombies are always RED
+#define SKIN_ZOMBIE_SPY        22   // Spy: 22 = RED, 23 = BLU
 
 Handle g_hSDKEquipWearable;
 int    g_iZombieSoulWearable[MAXPLAYERS + 1];
