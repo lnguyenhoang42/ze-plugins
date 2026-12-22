@@ -44,13 +44,22 @@ if [[ "${1:-}" != "--report" ]]; then
     echo "Auditing $total map(s) in batches of 5"
     for ((i = 0; i < total; i += 5)); do
         batch=("${SPECS[@]:i:5}")
-        echo "-- batch $((i / 5 + 1)): $(for s in "${batch[@]}"; do basename "${s%%=*}" .bsp; done | tr '\n' ' ')"
-        ssh -o BatchMode=yes "$SSH_HOST" "$REMOTE_PY - --tools $REMOTE_TOOLS --tf2 $TF2_ROOT --css-vpk $CSS_VPK --fastdl $FASTDL ${batch[*]}" \
+        batch_names=()
+        for s in "${batch[@]}"; do
+            batch_names+=("$(basename "${s%%=*}" .bsp)")
+        done
+        echo "-- batch $((i / 5 + 1)): ${batch_names[*]}"
+        remote_args="$(printf ' %q' "${batch[@]}")"
+        ssh -o BatchMode=yes "$SSH_HOST" "$REMOTE_PY - --tools $REMOTE_TOOLS --tf2 $TF2_ROOT --css-vpk $CSS_VPK --fastdl $FASTDL$remote_args" \
             < tools/audit/bsp_extract.py | while IFS= read -r line; do
                 n=$(printf '%s' "$line" | "$PY" -c 'import json,sys; print(json.loads(sys.stdin.read())["map"])')
+                if [[ ! "$n" =~ ^[A-Za-z0-9_.-]+$ || "$n" == "." || "$n" == ".." ]]; then
+                    echo "[!] Refusing unsafe map name from remote output: $n" >&2
+                    exit 1
+                fi
                 printf '%s\n' "$line" > "$RAW/$n.json"
             done
-        [[ "${1:-}" == "--collect" ]] || "$PY" tools/audit/report.py --status $(for s in "${batch[@]}"; do basename "${s%%=*}" .bsp; done)
+        [[ "${1:-}" == "--collect" ]] || "$PY" tools/audit/report.py --status "${batch_names[@]}"
     done
 fi
 [[ "${1:-}" == "--collect" ]] || "$PY" tools/audit/report.py

@@ -49,6 +49,16 @@ if [ "${#NAMES[@]}" -eq 0 ]; then
     shopt -u nullglob
 fi
 
+active_tmp=""
+cleanup_tmp() {
+    if [ -n "$active_tmp" ] && [ -e "$active_tmp" ]; then
+        rm -f "$active_tmp"
+    fi
+}
+trap cleanup_tmp EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 n_ok=0; n_rebuilt=0; n_stale=0; n_err=0
 for name in "${NAMES[@]}"; do
     bsp="$MAPS_DIR/$name.bsp"
@@ -74,15 +84,25 @@ for name in "${NAMES[@]}"; do
         continue
     fi
     tmp="$bz2.tmp.$$"
-    bzip2 -9 -k -c "$bsp" > "$tmp"
+    active_tmp="$tmp"
+    if ! bzip2 -9 -k -c "$bsp" > "$tmp"; then
+        echo "ERROR    $name  bzip2 failed"
+        rm -f "$tmp"
+        active_tmp=""
+        n_err=$((n_err + 1))
+        continue
+    fi
     got="$(bzip2 -dc "$tmp" | md5sum | cut -d' ' -f1)"
     if [ "$got" != "$want" ]; then
-        echo "ERROR    $name  rebuilt archive does not unpack to the BSP (left in $tmp)"
+        echo "ERROR    $name  rebuilt archive does not unpack to the BSP"
+        rm -f "$tmp"
+        active_tmp=""
         n_err=$((n_err + 1))
         continue
     fi
     chmod 644 "$tmp"
     mv -f "$tmp" "$bz2"
+    active_tmp=""
     echo "REBUILT  $name  bsp=$want bz2=$got (was $have)"
     n_rebuilt=$((n_rebuilt + 1))
 done
