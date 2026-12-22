@@ -400,6 +400,17 @@ def sanitize_server_commands(entities: list[KVList], report: PortReport, extra_a
         if get_kv(ent, "classname").lower() == "point_servercommand" and get_kv(ent, "targetname")
     }
     client_targets -= server_names  # a name shared with a point_servercommand also hits the server
+    # If any AddOutput changes an entity's targetname or classname at runtime (e.g. a
+    # point_servercommand taking a point_clientcommand's name, or the class name itself),
+    # that name can no longer be assumed client-only.
+    renamed_targets: set[str] = set()
+    for ent in entities:
+        for _, v in ent:
+            sep = "\x1b" if "\x1b" in v else ","
+            parts = v.split(sep, 4)
+            if len(parts) >= 3 and parts[1].strip().lower() == "addoutput":
+                _collect_addoutput_names(parts[2], renamed_targets)
+    client_targets -= renamed_targets
 
     def is_client_target(target: str) -> bool:
         t = target.strip().lower()
@@ -459,6 +470,18 @@ def _sanitize_addoutput(param: str, allowed: set[str], report: PortReport, is_cl
         sub[2] = cleaned
         return f"{head} {':'.join(sub)}"
     return param
+
+
+def _collect_addoutput_names(param: str, out: set[str]) -> None:
+    """Collect any targetname or classname written by an AddOutput (including a nested AddOutput)."""
+    head, _, rest = param.strip().partition(" ")
+    sub = rest.split(":", 4)
+    if len(sub) < 3:
+        if head.lower() in ("targetname", "classname") and rest.strip():
+            out.add(rest.strip().lower())
+        return
+    if sub[1].strip().lower() == "addoutput":
+        _collect_addoutput_names(sub[2], out)
 
 
 def list_packed_cfgs(raw_pak: bytes) -> list[str]:
@@ -1063,6 +1086,28 @@ def rename_map_keyed_files(existing: dict[str, bytes], src_map: str, dst_map: st
                     report.renamed_map_files += 1
 
 
+MAX_PAK_ENTRY_BYTES = 64 * 1024 * 1024
+MAX_PAK_TOTAL_BYTES = 512 * 1024 * 1024
+
+
+def _read_pak_entry_bounded(
+    zf: zipfile.ZipFile,
+    info: zipfile.ZipInfo,
+    entry_limit: int = MAX_PAK_ENTRY_BYTES,
+    remaining: int = MAX_PAK_TOTAL_BYTES,
+) -> bytes:
+    limit = min(entry_limit, remaining)
+    if limit < 0:
+        raise ValueError(f"PAK archive exceeds maximum total uncompressed size ({MAX_PAK_TOTAL_BYTES} bytes)")
+    with zf.open(info, "r") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        if limit == remaining and remaining < entry_limit:
+            raise ValueError(f"PAK archive exceeds maximum total uncompressed size ({MAX_PAK_TOTAL_BYTES} bytes)")
+        raise ValueError(f"PAK entry {info.filename!r} exceeds maximum uncompressed size ({entry_limit} bytes)")
+    return data
+
+
 def pack_missing_assets(
     bsp: BSPFile,
     entities: list[KVList],
@@ -1076,10 +1121,15 @@ def pack_missing_assets(
     existing: dict[str, bytes] = {}
     raw_pak = bsp.lumps[LUMP_PAKFILE].data
     if raw_pak:
+        total_read = 0
         with zipfile.ZipFile(io.BytesIO(raw_pak), "r") as zf:
             for info in zf.infolist():
                 if not info.is_dir():
-                    existing[norm_asset_path(info.filename)] = zf.read(info.filename)
+                    data = _read_pak_entry_bounded(
+                        zf, info, MAX_PAK_ENTRY_BYTES, MAX_PAK_TOTAL_BYTES - total_read
+                    )
+                    total_read += len(data)
+                    existing[norm_asset_path(info.filename)] = data
 
     for p, data in list(existing.items()):
         if p.startswith("materials/maps/") and p.endswith(".vtf") and not p.endswith(".hdr.vtf"):

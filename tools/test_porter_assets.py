@@ -203,5 +203,34 @@ class AssetRootContainmentTests(unittest.TestCase):
             self.assertIsNone(src.read("materials/link.vmt"))
 
 
+class PakSizeLimitTests(unittest.TestCase):
+    def _zip_bytes(self, entries: dict[str, bytes]) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for name, data in entries.items():
+                zf.writestr(name, data)
+        return buf.getvalue()
+
+    def test_entry_within_limits_reads_cleanly(self):
+        raw = self._zip_bytes({"a.txt": b"hello"})
+        with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
+            info = zf.getinfo("a.txt")
+            self.assertEqual(porter._read_pak_entry_bounded(zf, info, entry_limit=10, remaining=10), b"hello")
+
+    def test_entry_exceeding_entry_limit_raises(self):
+        raw = self._zip_bytes({"big.bin": b"x" * 1024})
+        with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
+            info = zf.getinfo("big.bin")
+            with self.assertRaisesRegex(ValueError, "maximum uncompressed size"):
+                porter._read_pak_entry_bounded(zf, info, entry_limit=100, remaining=1000)
+
+    def test_entry_exceeding_total_remaining_raises(self):
+        raw = self._zip_bytes({"second.bin": b"x" * 60})
+        with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
+            info = zf.getinfo("second.bin")
+            with self.assertRaisesRegex(ValueError, "total uncompressed size"):
+                porter._read_pak_entry_bounded(zf, info, entry_limit=100, remaining=50)
+
+
 if __name__ == "__main__":
     unittest.main()

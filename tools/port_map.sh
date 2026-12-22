@@ -64,6 +64,10 @@ else
     CLEAN_NAME="$(basename "$ARG_MAP")"
     CLEAN_NAME="${CLEAN_NAME%.bz2}"
     CLEAN_NAME="${CLEAN_NAME%.bsp}"
+    if [[ ! "$CLEAN_NAME" =~ ^[A-Za-z0-9_.-]+$ || "$CLEAN_NAME" == "." || "$CLEAN_NAME" == ".." ]]; then
+        echo "[!] Invalid map name: '$CLEAN_NAME' (expected letters, digits, '.', '_' or '-')" >&2
+        exit 2
+    fi
     INPUT_BSP="$RAW_MAPS_DIR/${CLEAN_NAME}.bsp"
 
     if [ ! -f "$INPUT_BSP" ]; then
