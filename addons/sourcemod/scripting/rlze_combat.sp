@@ -149,7 +149,7 @@ public void OnPluginStart()
     g_cvKbSentryMult      = CreateConVar("sm_rlze_kb_sentry_mult", "0.35", "Knockback multiplier for Sentry Guns to prevent sky-launches.", _, true, 0.05, true, 2.0);
     g_cvKbMaxHoriz        = CreateConVar("sm_rlze_kb_max_speed", "950.0", "Maximum horizontal knockback speed on Zombies.", _, true, 150.0, true, 1200.0);
     g_cvKbUpwardLift      = CreateConVar("sm_rlze_kb_upward_lift", "200.0", "Small upward pop (speed) when knocking back grounded Zombies. It lifts them off the floor so ground friction can't eat the push; below ~150 they stay glued to the floor.", _, true, 0.0, true, 350.0);
-    g_cvBlastJumpScale    = CreateConVar("sm_rlze_blastjump_scale", "0.75", "Extra multiplier on Survivor rocket/sticky jump speed, on top of the player-size fix (1.0 = stock TF2; 0.75 = about 56% of stock jump height, to keep stage skips in check).", _, true, 0.1, true, 1.0);
+    g_cvBlastJumpScale    = CreateConVar("sm_rlze_blastjump_scale", "1.0", "Extra multiplier on Survivor rocket/sticky jump speed, on top of the player-size fix (1.0 = stock TF2; 0.75 = about 56% of stock jump height, to keep stage skips in check).", _, true, 0.1, true, 1.0);
     g_cvSizePushFix       = CreateConVar("sm_rlze_size_push_fix", "1", "TF2 pushes a smaller player harder (push = damage x standard hull volume / own hull volume), so at sm_rlze_player_scale 0.72 every blast or hit pushed ~2.7x stock. 1 = scale pushes back to stock size (self blasts on both teams incl. the Caber, hits from other players).", _, true, 0.0, true, 1.0);
     g_cvKbBurstMin        = CreateConVar("sm_rlze_kb_burst_min", "30.0", "Knockback (summed over 0.3 s) a grounded Zombie needs before it gets the upward pop and the short slow. Lower = scattered hits (minigun spray) still lift and slow it.", _, true, 0.0, true, 500.0);
     g_cvBowSelfDamage     = CreateConVar("sm_rlze_bow_self_damage", "15.0", "Damage a Survivor Sniper takes from their own exploding arrow when it catches them (halved at the edge of the blast). 0 = none.", _, true, 0.0, true, 200.0);
@@ -2106,6 +2106,12 @@ public void OnClientTakeDamagePost(int victim, int attacker, int inflictor, floa
         return;
     }
 
+    // Afterburn and bleed only hurt: a tick is not a new hit, so it doesn't brake, push, lift or slow
+    if (IsDamageOverTime(damagetype, damagecustom))
+    {
+        return;
+    }
+
     // Soldier Kamikaze: 500 damage would fling Zombies across the map, keep its push small
     float kbDamage = (damagecustom == TF_CUSTOM_TAUNT_GRENADE) ? damage * g_cvKamikazeKbScale.FloatValue : damage;
     // TF2 may have cleared FL_ONGROUND while pushing (Force-a-Nature), so use the state from before the hit
@@ -2113,6 +2119,18 @@ public void OnClientTakeDamagePost(int victim, int attacker, int inflictor, floa
     float burst = ApplyZombieKnockback(victim, attacker, inflictor, weapon, kbDamage, damagetype, onGround);
     TryApplyKnockbackStun(victim, attacker, burst);
     TryApplyWeaponStun(victim, attacker, weapon, inflictor);
+}
+
+// An afterburn or bleed tick (4 damage every 0.5 s). A flamethrower's direct flames and a flare's hit use the
+// same "burning" custom damage types as afterburn, but only the afterburn tick is DMG_BURN (theirs is DMG_IGNITE).
+bool IsDamageOverTime(int damagetype, int damagecustom)
+{
+    if (damagecustom == TF_CUSTOM_BLEEDING)
+    {
+        return true;
+    }
+    return (damagetype & DMG_BURN) != 0
+        && (damagecustom == TF_CUSTOM_BURNING || damagecustom == TF_CUSTOM_BURNING_FLARE || damagecustom == TF_CUSTOM_BURNING_ARROW);
 }
 
 // ========================================================================
@@ -2195,9 +2213,14 @@ float GetDamageForceScale(int victim, int attacker, int damagecustom)
     {
         case TFClass_Soldier:
         {
-            return g_bSizePreOnGround[victim]
-                ? GetCvarOr("tf_damageforcescale_self_soldier_badrj", 5.0)
-                : GetCvarOr("tf_damageforcescale_self_soldier_rj", 10.0);
+            if (g_bSizePreOnGround[victim])
+            {
+                return GetCvarOr("tf_damageforcescale_self_soldier_badrj", 5.0);
+            }
+            // A Soldier in the air (not swimming) first has the rocket's damage cut to 60%, and TF2 works the
+            // push out from that. Our hooks only see the damage before the cut, so it goes in here.
+            float force = GetCvarOr("tf_damageforcescale_self_soldier_rj", 10.0);
+            return ((GetEntityFlags(victim) & FL_INWATER) != 0) ? force : force * GetCvarOr("tf_damagescale_self_soldier", 0.6);
         }
         case TFClass_Pyro:
         {

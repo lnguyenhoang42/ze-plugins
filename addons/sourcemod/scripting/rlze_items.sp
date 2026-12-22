@@ -31,6 +31,7 @@ public Plugin myinfo =
 //   * parents the carrier to the player so everything the map parented to the item follows the holder,
 //   * lets the holder use the item with E / !item by pressing the item's child func_button(s),
 //   * drops the item where the holder died / was infected / left.
+// Items with "team" "zombie" in the profile (a Zombie boss knife...) work the same way, for Zombies only.
 // Items marked "templated" in the profile are removed by their point_template at map spawn and only exist
 // once the map ForceSpawns the template: their carrier is picked up from the template's OnEntitySpawned,
 // by name, or by name + the "&0001" suffix a template without "Preserve entity names" adds.
@@ -58,6 +59,7 @@ char  g_sItemRelay[MAX_ITEMS][BUF_MED];
 char  g_sItemButtons[MAX_ITEMS][BUF_TEXT];
 bool  g_bItemAbility[MAX_ITEMS];
 bool  g_bItemTemplated[MAX_ITEMS];
+bool  g_bItemZombie[MAX_ITEMS];              // "team" "zombie": only Zombies can hold it, else only Survivors
 char  g_sItemSuffix[MAX_ITEMS][BUF_SMALL];   // "&0001"-style name fixup of a templated carrier, else empty
 int   g_iItemCarrier[MAX_ITEMS];
 int   g_iItemSprite[MAX_ITEMS];
@@ -175,13 +177,17 @@ void LoadItemProfile()
 
             int i = g_iItemCount;
             char type[BUF_SMALL];
+            char team[BUF_SMALL];
             kv.GetSectionName(g_sItemName[i], sizeof(g_sItemName[]));
             kv.GetString("display", g_sItemDisplay[i], sizeof(g_sItemDisplay[]), g_sItemName[i]);
             kv.GetString("pickup_relay", g_sItemRelay[i], sizeof(g_sItemRelay[]), "");
             kv.GetString("buttons", g_sItemButtons[i], sizeof(g_sItemButtons[]), "");
             kv.GetString("type", type, sizeof(type), "ability");
 
+            kv.GetString("team", team, sizeof(team), "human");
+
             g_bItemAbility[i]   = StrEqual(type, "ability", false);
+            g_bItemZombie[i]    = StrEqual(team, "zombie", false);
             g_bItemTemplated[i] = (kv.GetNum("templated", 0) != 0);
             g_sItemSuffix[i][0] = '\0';
             g_iItemCarrier[i]   = INVALID_ENT_REFERENCE;
@@ -432,14 +438,15 @@ int SpawnItemOrb(int carrier)
 // Pickup / drop / use
 // ========================================================================
 
-bool IsHumanSurvivor(int client)
+// Alive and on the side the item is for: Survivors, or Zombies for a "team" "zombie" item
+bool CanHoldItem(int idx, int client)
 {
     if (client < 1 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
     {
         return false;
     }
     // Fail closed: no rlze_core means no item pickups
-    return LibraryExists("redline_ze") && RLZE_IsEnabled() && !RLZE_IsPlayerZombie(client);
+    return LibraryExists("redline_ze") && RLZE_IsEnabled() && RLZE_IsPlayerZombie(client) == g_bItemZombie[idx];
 }
 
 int GetHeldItem(int client)
@@ -469,7 +476,7 @@ int CountHeldItems(int client)
     return count;
 }
 
-// Walk-over pickup: a free item goes to the closest eligible Survivor whose body reaches it.
+// Walk-over pickup: a free item goes to the closest eligible player whose body reaches it.
 // No key press, so there is no E-spam race for items and no accidental use while fighting for one.
 public Action Timer_WalkPickup(Handle timer)
 {
@@ -502,7 +509,7 @@ public Action Timer_WalkPickup(Handle timer)
         int dropper = (g_iItemLastDropper[i] != 0) ? GetClientOfUserId(g_iItemLastDropper[i]) : 0;
         for (int client = 1; client <= MaxClients; client++)
         {
-            if (!IsHumanSurvivor(client) || IsFakeClient(client))
+            if (!CanHoldItem(i, client) || IsFakeClient(client))
             {
                 continue;
             }
@@ -859,7 +866,7 @@ void UseItem(int client)
 
 public Action Command_VoiceMenu(int client, const char[] command, int argc)
 {
-    if (!g_cvEnabled.BoolValue || g_iItemCount == 0 || argc < 2 || !IsHumanSurvivor(client))
+    if (!g_cvEnabled.BoolValue || g_iItemCount == 0 || argc < 2 || client < 1 || !IsClientInGame(client))
     {
         return Plugin_Continue;
     }
@@ -874,7 +881,8 @@ public Action Command_VoiceMenu(int client, const char[] command, int argc)
     }
 
     // Items are picked up by walking into them and map buttons by hitting them, so E only uses items
-    if (g_cvUseKey.IntValue == USEKEY_E && GetHeldItem(client) != -1)
+    int idx = GetHeldItem(client);
+    if (g_cvUseKey.IntValue == USEKEY_E && idx != -1 && CanHoldItem(idx, client))
     {
         UseItem(client);
         return Plugin_Handled;
@@ -912,7 +920,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse)
 
 public Action Command_UseItem(int client, int args)
 {
-    if (g_cvEnabled.BoolValue && IsHumanSurvivor(client))
+    if (g_cvEnabled.BoolValue && client > 0 && IsClientInGame(client) && IsPlayerAlive(client))
     {
         UseItem(client);
     }
@@ -1004,7 +1012,7 @@ public Action Timer_Maintain(Handle timer)
         }
 
         int owner = GetClientOfUserId(g_iItemOwner[i]);
-        if (owner == 0 || !IsHumanSurvivor(owner))
+        if (owner == 0 || !CanHoldItem(i, owner))
         {
             DropItem(i);
             continue;

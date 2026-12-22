@@ -49,7 +49,7 @@ Older release notes: see [CHANGELOG.md](CHANGELOG.md).
 |---|---|---|
 | **Melee hit** or **a shot from melee range** | All players (Survivors only if `sm_rlze_zombie_buttons 0` or the map profile sets `human_only_buttons 1`) | Press **Green**-glowing map switches & elevator panels within `108` units and in line of sight. `E` does not press buttons. |
 | **`F` (`+inspect_server`)**, `!fl`, `!flashlight`, or `impulse 100` | All human players | Toggle a personal dynamic flashlight; its light entity is transmitted only to its owner |
-| **Walk into a glowing item orb** | BLU Survivors | Pick up a ported CS:S map item automatically (no key; no pickups through walls) |
+| **Walk into a glowing item orb** | BLU Survivors (Zombies for Zombie items) | Pick up a ported CS:S map item automatically (no key; no pickups through walls) |
 | **`E`** or **`!item`** | Item holder | Use the held item's ability; the left-side HUD shows `READY` or a red `COOLDOWN Ns` |
 | **TF2 "Drop Item" key (default `L`)** or **`!drop`** | Item holder | Drop the held item at your feet |
 | **`!rtv`**, **`!nominate`** | All players | Rock the vote / nominate the next map (`!commands` show in chat; `/commands` stay silent) |
@@ -208,7 +208,7 @@ Each module auto-generates its own `.cfg` file inside `tf/cfg/sourcemod/` on fir
 | `sm_rlze_kb_approach_brake` | `1.0` | Share of a Zombie's run toward the shooter cancelled on each hit (`1.0` = full stop, `0` = none). |
 | `sm_rlze_kamikaze_kb_scale` | `0.25` | Knockback multiplier for the Kamikaze (grenade) taunt explosion. |
 | `sm_rlze_size_push_fix` | `1` | TF2 pushes a smaller player harder (push = damage x standard hull volume / own hull volume), so at `0.72` scale every push was ~2.7x stock. `1` = put self blasts (both teams, Caber included) and hits from other players back to stock-size pushes, including TF2's bigger push for a crouched player's own blast. |
-| `sm_rlze_blastjump_scale` | `0.75` | Extra multiplier on Survivor rocket/sticky jump speed on top of the size fix (`1.0` = stock; `0.75` is about 56% of stock jump height, to keep stage skips in check). |
+| `sm_rlze_blastjump_scale` | `1.0` | Extra multiplier on Survivor rocket/sticky jump speed on top of the size fix (`1.0` = stock; lower it, e.g. `0.75` for about 56% of stock jump height, if jumps skip stages). |
 | `sm_rlze_bow_self_damage` | `15.0` | Damage a Survivor Sniper takes from their own exploding arrow (halved at the blast edge). |
 | `sm_rlze_whip_self_only` | `1` | Disciplinary Action: only the player swinging it gets the speed boost, and hitting an enemy boosts them too. |
 | `sm_rlze_whip_enemy_boost_time` | `3.6` | Seconds of whip speed boost for hitting an enemy (`0` = none). |

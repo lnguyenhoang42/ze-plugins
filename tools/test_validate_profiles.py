@@ -104,6 +104,13 @@ class NewProfileKeyTests(unittest.TestCase):
         errs, _ = self.check(item % '"type" "ability"')
         self.assertTrue(any("duplicate key 'type'" in e for e in errs), errs)
 
+    def test_item_team(self):
+        item = '"items" { "gun1" { "type" "gun" "pickup_relay" "r" "templated" "0" "team" "%s" } }'
+        self.assertEqual(self.check(item % 'zombie'), ([], []))
+        self.assertEqual(self.check(item % 'human'), ([], []))
+        errs, _ = self.check(item % 'zombies')
+        self.assertTrue(any("team must be" in e for e in errs), errs)
+
 
 if __name__ == "__main__":
     unittest.main()

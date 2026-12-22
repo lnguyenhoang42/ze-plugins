@@ -24,7 +24,7 @@ GLOBAL_ONLY_CVARS = {
 CLASS_LIST_KEYS = {"extra_button_classes"}  # comma-separated entity classnames (not targetnames)
 DEFAULT_BUTTON_CLASSES = {"func_button", "func_rot_button"}
 FLOAT_KEYS = {"hurt_scale"}                 # must be a number above 0
-ITEM_KEYS = {"display", "type", "buttons", "pickup_relay", "templated", "cooldown"}
+ITEM_KEYS = {"display", "type", "buttons", "pickup_relay", "templated", "cooldown", "team"}
 ITEM_REQUIRED = {"type", "pickup_relay", "templated"}
 CSV_MAX = 1023                     # PROFILE_CSV_LEN 1024 in rlze_mapbridge.sp, minus the NUL
 ITEM_BUTTONS_MAX = 255             # g_sItemButtons is BUF_TEXT (256) in rlze_items.sp
@@ -228,6 +228,8 @@ def check(path: Path, known_cvars: dict, bsp_names: set[str] | None):
                 tpl = fields.get("templated", ("0", 0))[0]
                 if tpl not in ("0", "1"):
                     E(fields["templated"][1], f"item '{iname}': templated must be 0 or 1")
+                if fields.get("team", ("human", 0))[0].lower() not in ("human", "zombie"):
+                    E(fields["team"][1], f"item '{iname}': team must be 'human' or 'zombie'")
                 if "cooldown" in fields and not re.fullmatch(r"\d+(\.\d+)?", fields["cooldown"][0]):
                     E(fields["cooldown"][1], f"item '{iname}': cooldown must be a number")
                 btns_raw, bline = fields.get("buttons", ("", iline))
