@@ -161,6 +161,9 @@ bool  g_bAdminSlain[MAXPLAYERS + 1];        // the next death is an admin slay: 
 // Voodoo-Cursed Soul wearables (TF2 item defs by TFClassType: Scout..Engineer).
 #define SKIN_ZOMBIE             4   // RED zombie skin (5 = BLU); Zombies are always RED
 #define SKIN_ZOMBIE_SPY        22   // Spy: 22 = RED, 23 = BLU
+// The souls are Halloween-only items and TF2 refuses to equip them the rest of the year. The wearable
+// borrows the definition of an unrestricted cosmetic (Employee Badge C) only while it is being equipped.
+#define ITEM_UNRESTRICTED_COSMETIC 166
 
 Handle g_hSDKEquipWearable;
 int    g_iZombieSoulWearable[MAXPLAYERS + 1];
@@ -1374,14 +1377,9 @@ void ApplyZombieSoulWearable(int client)
         return;
     }
 
-    SetEntProp(client, Prop_Send, "m_bForcedSkin", 1);
-    SetEntProp(client, Prop_Send, "m_nForcedSkin",
-        (playerClass == view_as<int>(TFClass_Spy)) ? SKIN_ZOMBIE_SPY : SKIN_ZOMBIE);
-
     int wearable = CreateEntityByName("tf_wearable");
     if (wearable == -1 || !IsValidEntity(wearable))
     {
-        ClearZombieSoul(client);
         return;
     }
 
@@ -1392,26 +1390,30 @@ void ApplyZombieSoulWearable(int client)
     DispatchSpawn(wearable);
     SetEntProp(wearable, Prop_Send, "m_nModelIndexOverrides", g_iZombieSoulModelIndex[playerClass]);
     SetEntProp(wearable, Prop_Send, "m_bValidatedAttachedEntity", 1);
+
+    // Not initialized = TF2 leaves the model we set above alone while the definition is borrowed.
+    SetEntProp(wearable, Prop_Send, "m_iItemDefinitionIndex", ITEM_UNRESTRICTED_COSMETIC);
+    SetEntProp(wearable, Prop_Send, "m_bInitialized", 0);
     SDKCall(g_hSDKEquipWearable, client, wearable);
 
-    if (!IsValidEntity(wearable))
+    // When TF2 refuses a wearable it never gets an owner and is deleted at the end of the frame.
+    // Without the soul the zombie skin has see-through holes, so only force the skin with it on.
+    if (!IsValidEntity(wearable) || GetEntPropEnt(wearable, Prop_Send, "m_hOwnerEntity") != client)
     {
-        ClearZombieSoul(client);
+        LogError("TF2 refused the Voodoo-Cursed Soul for class %d; keeping the normal look.", playerClass);
+        if (IsValidEntity(wearable))
+        {
+            RemoveEntity(wearable);
+        }
         return;
     }
+    SetEntProp(wearable, Prop_Send, "m_iItemDefinitionIndex", g_iZombieSoulItemDefs[playerClass]);
+    SetEntProp(wearable, Prop_Send, "m_bInitialized", 1);
     g_iZombieSoulWearable[client] = EntIndexToEntRef(wearable);
-}
 
-public Action TF2_OnIsHolidayActive(TFHoliday holiday, bool &result)
-{
-    if (holiday == TFHoliday_HalloweenOrFullMoon
-        && g_cvZombieVoodooSouls != null && g_cvZombieVoodooSouls.BoolValue
-        && IsModEnabled())
-    {
-        result = true;
-        return Plugin_Changed;
-    }
-    return Plugin_Continue;
+    SetEntProp(client, Prop_Send, "m_bForcedSkin", 1);
+    SetEntProp(client, Prop_Send, "m_nForcedSkin",
+        (playerClass == view_as<int>(TFClass_Spy)) ? SKIN_ZOMBIE_SPY : SKIN_ZOMBIE);
 }
 
 void StripZombieWearableShields(int client)
