@@ -48,6 +48,8 @@ Check by hand; the porter guesses:
 - `ignore_buttons`, `boss_counters`, `boss_breakables`, `homing_targets` — CSV, each ≤ 1023 chars.
 - `items { "<name>" { ... } }` — every item needs `type`, `pickup_relay`, `templated`; `buttons` ≤ 255 chars
   and must also appear in `ignore_buttons`, otherwise hitting the item button presses the map switch.
+  Add `"team" "zombie"` by hand to an item only Zombies may hold (a Zombie boss knife); the porter doesn't, so
+  add it again after a re-port.
 - `convars` — allowed, but **not** global-only mechanics. `sm_rlze_player_scale` in particular must stay in
   `cfg/sourcemod/redline_ze_core.cfg`; a profile override is rejected by the validator.
 

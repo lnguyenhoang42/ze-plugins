@@ -831,7 +831,15 @@ void ApplyVoteResult(int type)
         {
             if (IsPlayerAlive(target))
             {
-                ForcePlayerSuicide(target);
+                // Same as an admin slay: costs no Zombie life and never counts as a map kill
+                if (LibraryExists("redline_ze"))
+                {
+                    RLZE_AdminSlay(target);
+                }
+                else
+                {
+                    ForcePlayerSuicide(target);
+                }
             }
         }
         case VOTE_MUTE: ApplyMute(target);
